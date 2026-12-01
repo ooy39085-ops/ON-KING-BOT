@@ -80,6 +80,10 @@ function getLayout(cfg, ended) {
       if (Number.isFinite(number)) result[key][field] = Math.round(Math.min(limits[key][field][1], Math.max(limits[key][field][0], number)));
     }
   }
+  for (const key of ["avatar1", "avatar2"]) {
+    result[key].x = Math.min(result[key].x, 1536 - result[key].size);
+    result[key].y = Math.min(result[key].y, 512 - result[key].size);
+  }
   return result;
 }
 function makeBackground(ended, cfg) {
