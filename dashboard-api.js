@@ -260,6 +260,33 @@ async function handleRequest(request, response, client) {
       }, allowedOrigin);
     }
 
+    if (request.method === "GET" && requestUrl.pathname === "/api/guild-presences") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      if (!client.options.intents.has(require("discord.js").GatewayIntentBits.GuildPresences)) {
+        return sendJson(response, 503, {
+          error: "บอทยังไม่ได้เปิด Gateway Intent: Guild Presences กรุณาเปิดในโค้ดและ Discord Developer Portal ก่อน"
+        }, allowedOrigin);
+      }
+      const members = await guild.members.fetch({ withPresences: true }).catch(error => {
+        console.error("ดึงสถานะสมาชิก Discord ไม่สำเร็จ:", error.message);
+        return null;
+      });
+      if (!members) return sendJson(response, 503, { error: "Discord ไม่อนุญาตให้ดึงสถานะสมาชิก กรุณาตรวจสอบ Guild Members และ Presence intents" }, allowedOrigin);
+      const counts = { online: 0, idle: 0, dnd: 0, offline: 0 };
+      for (const member of members.values()) {
+        const status = member.presence?.status || "offline";
+        if (Object.prototype.hasOwnProperty.call(counts, status)) counts[status] += 1;
+        else counts.offline += 1;
+      }
+      const total = members.size;
+      const onlineNow = counts.online + counts.idle + counts.dnd;
+      return sendJson(response, 200, {
+        ok: true, guildId: guild.id, guildName: guild.name,
+        total, onlineNow, counts,
+        updatedAt: new Date().toISOString()
+      }, allowedOrigin);
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/api/channels") {
       const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
       await guild.channels.fetch().catch(() => null);
