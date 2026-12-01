@@ -185,6 +185,12 @@ function sanitizeCardSettings(input) {
         }
         if (Object.keys(next).length) clean[element] = next;
       }
+      for (const key of ["avatar1", "avatar2"]) {
+        if (!clean[key]) continue;
+        const size = clean[key].size || 244;
+        if (clean[key].x !== undefined) clean[key].x = Math.min(clean[key].x, 1536 - size);
+        if (clean[key].y !== undefined) clean[key].y = Math.min(clean[key].y, 512 - size);
+      }
       if (Object.keys(clean).length) cleanLayout[kind] = clean;
     }
     if (Object.keys(cleanLayout).length) out.layout = cleanLayout;
