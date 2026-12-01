@@ -159,6 +159,42 @@ function sanitizeCardSettings(input) {
   for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("Title") ? 48 : 100);
   const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
+  if (input.layout && typeof input.layout === "object" && !Array.isArray(input.layout)) {
+    const specs = {
+      title: { x: [0, 1536], y: [0, 512], size: [16, 96] },
+      message: { x: [0, 1536], y: [0, 512], size: [12, 64] },
+      date: { x: [0, 1536], y: [0, 512], size: [10, 48] },
+      name1: { x: [0, 1536], y: [0, 512], size: [10, 56] },
+      name2: { x: [0, 1536], y: [0, 512], size: [10, 56] },
+      footer: { x: [0, 1536], y: [0, 512], size: [10, 56] },
+      avatar1: { x: [0, 1292], y: [0, 268], size: [80, 360] },
+      avatar2: { x: [0, 1292], y: [0, 268], size: [80, 360] }
+    };
+    const cleanLayout = {};
+    for (const kind of ["couple", "divorce"]) {
+      const source = input.layout[kind];
+      if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+      const clean = {};
+      for (const [element, fields] of Object.entries(specs)) {
+        const item = source[element];
+        if (!item || typeof item !== "object") continue;
+        const next = {};
+        for (const [field, range] of Object.entries(fields)) {
+          if (item[field] === undefined || !Number.isFinite(Number(item[field]))) continue;
+          next[field] = Math.round(Math.min(range[1], Math.max(range[0], Number(item[field]))));
+        }
+        if (Object.keys(next).length) clean[element] = next;
+      }
+      for (const key of ["avatar1", "avatar2"]) {
+        if (!clean[key]) continue;
+        const size = clean[key].size || 244;
+        if (clean[key].x !== undefined) clean[key].x = Math.min(clean[key].x, 1536 - size);
+        if (clean[key].y !== undefined) clean[key].y = Math.min(clean[key].y, 512 - size);
+      }
+      if (Object.keys(clean).length) cleanLayout[kind] = clean;
+    }
+    if (Object.keys(cleanLayout).length) out.layout = cleanLayout;
+  }
   return out;
 }
 function saveAllCardSettings(settings) {
