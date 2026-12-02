@@ -180,7 +180,7 @@ function createPanelEmbed() {
     .setColor(0xD4AF37)
     .setTitle("👑 ON KING SWEET MATCH")
     .setDescription([
-      "เลือกเพศของตัวเองและเพศที่ต้องการพบก่อน แล้วเข้าห้องเสียงเพื่อเริ่มค้นหาอัตโนมัติ",
+      "เลือกเพศของตัวเองและเพศที่ต้องการพบก่อน จากนั้นอยู่ในห้องเสียงใดก็ได้เพื่อเริ่มค้นหาอัตโนมัติ",
       "",
       "• เลือกเพศของตัวเองและเพศที่ต้องการพบ",
       "• ระบบจับคู่เมื่อเงื่อนไขตรงกันทั้งสองฝ่าย",
@@ -188,7 +188,7 @@ function createPanelEmbed() {
       "• เมื่อพบคู่ จะสร้างห้องเสียงส่วนตัวให้คุยได้ไม่จำกัดเวลา",
       "• หากฝ่ายใดออกจากห้อง ระบบจะแจ้งอีกฝ่ายและปิดห้อง",
       "",
-      "หมายเหตุ: กรุณาเข้าห้องเสียงรอจับคู่ที่แอดมินกำหนดไว้ เพื่อเริ่มค้นหาอัตโนมัติ"
+      "หมายเหตุ: สามารถอยู่ห้องเสียงใดก็ได้ในเซิร์ฟเวอร์เพื่อเริ่มค้นหาอัตโนมัติ"
     ].join("\n"))
     .setFooter({ text: "ON KING COMMUNITY • Sweet Match" });
 }
@@ -292,10 +292,9 @@ async function tryMatch(guild, newEntry) {
   const firstMember = await guild.members.fetch(current.userId).catch(() => null);
   const secondMember = await guild.members.fetch(partner.userId).catch(() => null);
 
-  const waitingVoiceChannelId = sweetSettings[guild.id]?.waitingVoiceChannelId;
   if (!firstMember || !secondMember ||
-      firstMember.voice.channelId !== waitingVoiceChannelId ||
-      secondMember.voice.channelId !== waitingVoiceChannelId) {
+      !firstMember.voice.channelId ||
+      !secondMember.voice.channelId) {
     const message = "การจับคู่ยกเลิก เพราะสมาชิกคนใดคนหนึ่งออกจากห้องเสียงรอจับคู่ กรุณากลับเข้าห้องรอแล้วเริ่มใหม่";
     await current.interaction.editReply({ content: message, components: [] }).catch(() => {});
     await partner.interaction.editReply({ content: message, components: [] }).catch(() => {});
@@ -401,14 +400,9 @@ async function beginSearch(interaction, selection) {
     return;
   }
   const searchingMember = await guild.members.fetch(interaction.user.id).catch(() => null);
-  const waitingVoiceChannelId = sweetSettings[guild.id]?.waitingVoiceChannelId;
-  if (!waitingVoiceChannelId) {
-    await interaction.editReply({ content: "แอดมินยังไม่ได้ตั้งค่าห้องเสียงรอจับคู่ กรุณาใช้ /sweetmatch setup ก่อนครับ", components: [] });
-    return;
-  }
-  if (searchingMember?.voice?.channelId !== waitingVoiceChannelId) {
+  if (!searchingMember?.voice?.channelId) {
     await interaction.editReply({
-      content: "กรุณาเข้าห้องเสียงรอจับคู่ ON KING SWEET MATCH ที่แอดมินกำหนดไว้ก่อนครับ",
+      content: "กรุณาเข้าห้องเสียงใดก็ได้ในเซิร์ฟเวอร์ก่อนเริ่มค้นหาคู่ครับ",
       components: []
     });
     return;
@@ -908,8 +902,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (selection.gender && selection.preference) {
         const guild = interaction.guild || [...client.guilds.cache.values()].find(g => g.members.cache.has(ownerId));
         const member = guild ? await guild.members.fetch(ownerId).catch(() => null) : null;
-        const waitingVoiceId = guild ? sweetSettings[guild.id]?.waitingVoiceChannelId : null;
-        if (member?.voice?.channelId && member.voice.channelId === waitingVoiceId) {
+          if (member?.voice?.channelId) {
           await interaction.deferUpdate();
           await beginSearch(interaction, selection);
           selections.delete(ownerId);
@@ -938,8 +931,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
-  const waitingVoiceId = sweetSettings[oldState.guild.id]?.waitingVoiceChannelId;
-  if (oldState.channelId === waitingVoiceId && newState.channelId !== waitingVoiceId) {
+  if (oldState.channelId && !newState.channelId) {
     const queued = await removeFromQueue(oldState.guild.id, oldState.id);
     if (queued) {
       await queued.interaction.editReply({
@@ -949,11 +941,10 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
     }
   }
   if (newState.channelId && oldState.channelId !== newState.channelId) {
-    const waitingVoiceId = sweetSettings[newState.guild.id]?.waitingVoiceChannelId;
     const selection = selections.get(newState.id);
     const queue = getQueue(newState.guild.id);
     const alreadySearching = queue.some(entry => entry.userId === newState.id);
-    if (newState.channelId === waitingVoiceId && selection?.gender && selection?.preference && !activeUsers.has(newState.id) && !alreadySearching) {
+    if (selection?.gender && selection?.preference && !activeUsers.has(newState.id) && !alreadySearching) {
       const member = newState.member || await newState.guild.members.fetch(newState.id).catch(() => null);
       if (member) {
         const dm = await member.send("💛 คุณเข้าห้องเสียงแล้ว ระบบกำลังเริ่มค้นหาคู่ ON KING SWEET MATCH อัตโนมัติครับ").catch(() => null);
