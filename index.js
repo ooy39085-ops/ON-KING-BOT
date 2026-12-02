@@ -507,13 +507,6 @@ const commands = [
             .addChannelTypes(ChannelType.GuildCategory)
             .setRequired(true)
         )
-        .addChannelOption(option =>
-          option
-            .setName("waiting_voice")
-            .setDescription("ห้องเสียงรอจับคู่ สมาชิกเข้าห้องนี้เพื่อเริ่มค้นหาอัตโนมัติ")
-            .addChannelTypes(ChannelType.GuildVoice)
-            .setRequired(true)
-        )
     )
     .addSubcommand(subcommand =>
       subcommand
@@ -761,7 +754,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (subcommand === "setup") {
           const panelChannel = interaction.options.getChannel("panel_channel");
           const category = interaction.options.getChannel("voice_category");
-          const waitingVoice = interaction.options.getChannel("waiting_voice", true);
           const me = await interaction.guild.members.fetchMe();
           const panelPermissions = panelChannel.permissionsFor(me);
           const categoryPermissions = category.permissionsFor(me);
@@ -790,19 +782,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
             return;
           }
 
-          if (!waitingVoice.permissionsFor(me)?.has(PermissionFlagsBits.ViewChannel)) {
-            await interaction.reply({
-              content: "บอทต้องมีสิทธิ์ View Channel ในห้องเสียงรอจับคู่ครับ",
-              ephemeral: true
-            });
-            return;
-          }
-
           sweetSettings[interaction.guildId] = {
             ...(sweetSettings[interaction.guildId] || {}),
             panelChannelId: panelChannel.id,
-            categoryChannelId: category.id,
-            waitingVoiceChannelId: waitingVoice.id
+            categoryChannelId: category.id
           };
 
           try {
@@ -817,7 +800,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           }
 
           await interaction.reply({
-            content: `บันทึกการตั้งค่าแล้วครับ\nห้องแผงจับคู่: ${panelChannel}\nห้องเสียงรอจับคู่: ${waitingVoice}\nหมวดหมู่ห้องเสียงส่วนตัว: ${category}\nกำลังส่งแผงปุ่มจับคู่...`,
+            content: `บันทึกการตั้งค่าแล้วครับ\nห้องแผงจับคู่: ${panelChannel}\nหมวดหมู่ห้องเสียงส่วนตัว: ${category}\nสมาชิกสามารถค้นหาคู่จากห้องเสียงใดก็ได้\nกำลังส่งแผงปุ่มจับคู่...`,
             ephemeral: true
           });
           await sendPanel(panelChannel);
@@ -855,7 +838,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         const current = selections.get(interaction.user.id) || {};
         selections.set(interaction.user.id, current);
         await interaction.reply({
-          content: "เลือกเพศของตัวเองและเพศที่ต้องการพบครับ เมื่อเลือกครบแล้ว หากอยู่ในห้องเสียงจะเริ่มค้นหาอัตโนมัติ หรือเลือกไว้ก่อนแล้วค่อยเข้าห้องเสียงก็ได้ครับ",
+          content: "เลือกเพศของตัวเองและเพศที่ต้องการพบครับ เมื่อเลือกครบแล้ว หากอยู่ในห้องเสียงใดก็ได้จะเริ่มค้นหาอัตโนมัติ หรือเลือกไว้ก่อนแล้วค่อยเข้าห้องเสียงก็ได้ครับ",
           components: selectionComponents(interaction.user.id, current),
           ephemeral: true
         });
@@ -902,14 +885,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (selection.gender && selection.preference) {
         const guild = interaction.guild || [...client.guilds.cache.values()].find(g => g.members.cache.has(ownerId));
         const member = guild ? await guild.members.fetch(ownerId).catch(() => null) : null;
-          if (member?.voice?.channelId) {
+        if (member?.voice?.channelId) {
           await interaction.deferUpdate();
           await beginSearch(interaction, selection);
           selections.delete(ownerId);
           return;
         }
         await interaction.update({
-          content: "บันทึกการตั้งค่าเรียบร้อยครับ 💛 เมื่อคุณเข้าห้องเสียงรอจับคู่ ON KING SWEET MATCH ระบบจะเริ่มค้นหาอัตโนมัติ",
+          content: "บันทึกการตั้งค่าเรียบร้อยครับ 💛 เมื่อคุณเข้าห้องเสียงใดก็ได้ในเซิร์ฟเวอร์ ระบบจะเริ่มค้นหาอัตโนมัติ",
           components: selectionComponents(ownerId, selection)
         });
         return;
@@ -935,7 +918,7 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
     const queued = await removeFromQueue(oldState.guild.id, oldState.id);
     if (queued) {
       await queued.interaction.editReply({
-        content: "คุณออกจากห้องเสียงรอจับคู่แล้ว ระบบจึงยกเลิกการค้นหาให้ครับ หากต้องการจับคู่อีกครั้งให้กลับเข้าห้องรอจับคู่",
+        content: "คุณออกจากห้องเสียงแล้ว ระบบจึงยกเลิกการค้นหาให้ครับ หากต้องการจับคู่อีกครั้งให้เข้าห้องเสียงใดก็ได้แล้วเริ่มใหม่",
         components: []
       }).catch(() => {});
     }
