@@ -133,10 +133,10 @@ function isDirectUrl(value) {
 }
 
 async function loadTracks(player, query, requester) {
-  // Lavahost exposes a provider-managed search source as "search:".
-  // Configure it as the manager default and allow custom sources above;
-  // player.search then preserves requester handling and direct URL resolution.
-  const result = await player.search({ query, source: "search" }, requester);
+  // Lavahost's built-in search uses the "search:" prefix, which is optional.
+  // The manager default is set to "search" and custom sources are enabled,
+  // so plain text uses Lavahost search while direct URLs are resolved as links.
+  const result = await player.search({ query }, requester);
   if (!result || !Array.isArray(result.tracks) || result.tracks.length === 0) {
     const detail = result?.exception?.message || result?.message || "ไม่พบเพลงจากแหล่งที่เลือก";
     throw new Error(detail);
