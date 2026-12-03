@@ -10,6 +10,7 @@ const {
 const CONFIG_PATH = path.join(process.cwd(), "onking-voice-presence.json");
 let settings = {};
 const reconnectingGuilds = new Set();
+const temporaryChannels = new Map();
 
 try {
   if (fs.existsSync(CONFIG_PATH)) {
@@ -27,8 +28,9 @@ function saveSettings() {
 }
 
 async function connectToPermanentRoom(client, guildId) {
-  const channelId = settings[guildId];
-  if (!channelId) return;
+  const channelId = temporaryChannels.get(guildId) || settings[guildId];
+  const existingConnection = getVoiceConnection(guildId);
+  if (!channelId) { if (existingConnection) existingConnection.destroy(); return; }
 
   const guild = client.guilds.cache.get(guildId);
   if (!guild) return;
@@ -46,16 +48,17 @@ async function connectToPermanentRoom(client, guildId) {
   }
 
   const previousConnection = getVoiceConnection(guild.id);
-  if (previousConnection && previousConnection.joinConfig.channelId !== channel.id) {
-    previousConnection.destroy();
-  }
+  const desiredMute = !temporaryChannels.has(guildId);
+  const desiredDeaf = !temporaryChannels.has(guildId);
+  if (previousConnection && previousConnection.joinConfig.channelId === channel.id && previousConnection.joinConfig.selfMute === desiredMute && previousConnection.joinConfig.selfDeaf === desiredDeaf) return previousConnection;
+  if (previousConnection) previousConnection.destroy();
 
   const connection = joinVoiceChannel({
     channelId: channel.id,
     guildId: guild.id,
     adapterCreator: guild.voiceAdapterCreator,
-    selfDeaf: true,
-    selfMute: true
+    selfDeaf: !temporaryChannels.has(guildId),
+    selfMute: !temporaryChannels.has(guildId)
   });
 
   connection.on(VoiceConnectionStatus.Ready, () => {
@@ -113,6 +116,23 @@ async function restoreVoicePresence(client) {
   }
 }
 
+async function setTemporaryVoiceChannel(client, guildId, channelId) {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) throw new Error("ไม่พบเซิร์ฟเวอร์ Discord");
+  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isVoiceBased()) throw new Error("ไม่พบห้องเสียงที่ต้องการเล่นเพลง");
+  const me = await guild.members.fetchMe();
+  if (!channel.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) throw new Error("บอทต้องมีสิทธิ์ View Channel, Connect และ Speak");
+  temporaryChannels.set(guildId, channelId);
+  await connectToPermanentRoom(client, guildId);
+  return getVoiceConnection(guildId);
+}
+
+async function clearTemporaryVoiceChannel(client, guildId) {
+  temporaryChannels.delete(guildId);
+  await connectToPermanentRoom(client, guildId);
+}
+
 function getPermanentVoiceChannelId(guildId) {
   return settings[guildId] || null;
 }
@@ -137,5 +157,7 @@ module.exports = {
   setPermanentVoiceChannel,
   getPermanentVoiceChannelId,
   getPermanentVoiceConnection,
-  setPermanentVoiceMute
+  setPermanentVoiceMute,
+  setTemporaryVoiceChannel,
+  clearTemporaryVoiceChannel
 };
