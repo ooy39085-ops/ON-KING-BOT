@@ -205,7 +205,8 @@ async function loadTracks(player, query, requester) {
         tracks,
         playlistName: "YouTube Playlist",
         isPlaylist: true,
-        truncated: entries.length >= 15
+        truncated: entries.length >= 15,
+        truncatedMessage: "หมายเหตุ: Lavahost ส่งรายการ Playlist มาให้สูงสุด 15 เพลงต่อครั้งในวิธีสำรองนี้"
       };
     }
     if (!youtube.videoId) throw new Error("ลิงก์ YouTube นี้ไม่พบรหัสวิดีโอครับ");
@@ -290,7 +291,7 @@ async function handleCommand(i, client) {
       const message = loaded.isPlaylist
         ? "เพิ่ม Playlist **" + loaded.playlistName + "** จำนวน " + loaded.tracks.length + " เพลงเข้าคิวแล้วครับ" + (loaded.truncated ? "\nหมายเหตุ: จำกัดการเพิ่มครั้งละ 300 เพลงเพื่อป้องกันภาระโฮสต์" : "")
         : "เพิ่มเพลง **" + (loaded.tracks[0].info?.title || "เพลง") + "** เข้าคิวแล้วครับ";
-      await i.editReply(message);
+      await i.editReply(message.replace("หมายเหตุ: จำกัดการเพิ่มครั้งละ 300 เพลงเพื่อป้องกันภาระโฮสต์", loaded.truncatedMessage || "หมายเหตุ: จำกัดการเพิ่มครั้งละ 300 เพลงเพื่อป้องกันภาระโฮสต์"));
     } catch (error) {
       console.error("ON KING MUSIC /play:", error);
       // Roll back a failed first request so the bot is not stranded in a temporary voice channel.
