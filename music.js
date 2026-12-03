@@ -56,6 +56,10 @@ async function initialize(client) {
       client: { id: client.user.id, username: client.user.username },
       autoSkip: true,
       playerOptions: {
+        // Lavahost provides its own built-in search endpoint under the "search:" prefix.
+        // Allow the custom source so lavalink-client does not fall back to ytsearch.
+        defaultSearchPlatform: "search",
+        allowCustomSources: true,
         applyVolumeAsFilter: false,
         onDisconnect: { autoReconnect: true, destroyPlayer: false },
         onEmptyQueue: { destroyAfterMs: 0 }
@@ -129,11 +133,10 @@ function isDirectUrl(value) {
 }
 
 async function loadTracks(player, query, requester) {
-  // Use the raw Lavalink node search endpoint. player.search() in
-  // lavalink-client 2.3.x applies its default YouTube source and validates
-  // that source locally, which conflicts with Lavahost's provider-managed
-  // search endpoint. node.search() sends the query without forcing a source.
-  const result = await player.node.search({ query }, requester);
+  // Lavahost exposes a provider-managed search source as "search:".
+  // Configure it as the manager default and allow custom sources above;
+  // player.search then preserves requester handling and direct URL resolution.
+  const result = await player.search({ query, source: "search" }, requester);
   if (!result || !Array.isArray(result.tracks) || result.tracks.length === 0) {
     const detail = result?.exception?.message || result?.message || "ไม่พบเพลงจากแหล่งที่เลือก";
     throw new Error(detail);
