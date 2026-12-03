@@ -1,10 +1,14 @@
 const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
-const { createAudioPlayer, createAudioResource, AudioPlayerStatus, NoSubscriberBehavior, getVoiceConnection } = require("@discordjs/voice");
-const play = require("play-dl");
+const { LavalinkManager } = require("lavalink-client");
+
 const queues = new Map();
-const players = new Map();
+const textChannels = new Map();
+let manager = null;
+let initialized = false;
+let initPromise = null;
+
 const commands = [
-  new SlashCommandBuilder().setName("play").setDescription("ค้นหาและเล่นเพลง").addStringOption(o => o.setName("query").setDescription("ชื่อเพลงหรือลิงก์ YouTube").setRequired(true)),
+  new SlashCommandBuilder().setName("play").setDescription("ค้นหาและเล่นเพลงจาก YouTube / Spotify").addStringOption(o => o.setName("query").setDescription("ชื่อเพลงหรือลิงก์ YouTube / Spotify").setRequired(true)),
   new SlashCommandBuilder().setName("pause").setDescription("พักเพลง"),
   new SlashCommandBuilder().setName("resume").setDescription("เล่นเพลงต่อ"),
   new SlashCommandBuilder().setName("skip").setDescription("ข้ามเพลง"),
@@ -12,131 +16,251 @@ const commands = [
   new SlashCommandBuilder().setName("volume").setDescription("ปรับเสียง").addIntegerOption(o => o.setName("level").setDescription("ระดับเสียง 0 ถึง 100").setMinValue(0).setMaxValue(100).setRequired(true)),
   new SlashCommandBuilder().setName("stopmusic").setDescription("หยุดเพลงและกลับห้องเสียงประจำ")
 ].map(x => x.toJSON());
-function getQueue(id) {
-  if (!queues.has(id)) queues.set(id, { tracks: [], current: null, volume: 70, loop: false, channel: null });
-  return queues.get(id);
+
+function nodeConfig() {
+  const host = process.env.LAVALINK_HOST;
+  const password = process.env.LAVALINK_PASSWORD;
+  if (!host || !password) return null;
+  const port = Number(process.env.LAVALINK_PORT || 2333);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("LAVALINK_PORT ไม่ถูกต้อง");
+  return {
+    id: process.env.LAVALINK_ID || "onking-main",
+    host,
+    port,
+    authorization: password,
+    secure: String(process.env.LAVALINK_SECURE || "false").toLowerCase() === "true",
+    retryAmount: 5,
+    retryDelay: 10000
+  };
 }
-function embed(data) {
-  return new EmbedBuilder().setColor(0xD4AF37).setTitle("👑 ON KING MUSIC • NOW PLAYING")
-    .setDescription(data.current ? "**[" + data.current.title + "](" + data.current.url + ")**\nผู้ขอ: " + data.current.requester : "ไม่มีเพลงกำลังเล่น")
-    .setThumbnail(data.current?.thumbnail || null)
-    .addFields({ name: "เสียง", value: data.volume + "%", inline: true }, { name: "คิว", value: data.tracks.length + " เพลง", inline: true }, { name: "วนซ้ำ", value: data.loop ? "เปิด" : "ปิด", inline: true })
-    .setFooter({ text: "ON KING COMMUNITY • MUSIC" });
+
+function sendRawData(data) {
+  if (manager) manager.sendRawData(data);
 }
-function buttons() {
+
+async function initialize(client) {
+  if (initialized) return true;
+  if (initPromise) return initPromise;
+  initPromise = (async () => {
+    const node = nodeConfig();
+    if (!node) {
+      console.warn("ON KING MUSIC: ยังไม่ได้ตั้งค่า LAVALINK_HOST และ LAVALINK_PASSWORD — ระบบเพลงจะรอการเชื่อมต่อ Lavalink");
+      return false;
+    }
+    manager = new LavalinkManager({
+      nodes: [node],
+      sendToShard: (guildId, payload) => {
+        const guild = client.guilds.cache.get(guildId);
+        if (guild) guild.shard.send(payload);
+      },
+      client: { id: client.user.id, username: client.user.username },
+      autoSkip: true,
+      playerOptions: {
+        defaultSearchPlatform: "youtube",
+        applyVolumeAsFilter: false,
+        onDisconnect: { autoReconnect: true, destroyPlayer: false },
+        onEmptyQueue: { destroyAfterMs: 0 }
+      },
+      queueOptions: { maxPreviousTracks: 10 }
+    });
+    manager.on("nodeConnect", node => console.log("ON KING MUSIC: Lavalink connected:", node.id));
+    manager.on("nodeError", (node, error) => console.error("ON KING MUSIC Lavalink node error:", node.id, error));
+    manager.on("trackStart", (player, track) => {
+      const channel = textChannels.get(player.guildId);
+      if (channel) channel.send({ embeds: [nowPlayingEmbed(track, queues.get(player.guildId))], components: controlButtons() }).catch(() => {});
+    });
+    manager.on("trackError", (player, track, payload) => {
+      console.error("ON KING MUSIC track error:", payload?.exception || payload);
+    });
+    manager.on("queueEnd", async player => {
+      await finish(player.guildId, client, false);
+      const channel = textChannels.get(player.guildId);
+      if (channel) channel.send("คิวเพลงหมดแล้วครับ ON KING กลับห้องเสียงประจำให้แล้ว 👑").catch(() => {});
+    });
+    client.on("raw", sendRawData);
+    await manager.init({ id: client.user.id, username: client.user.username });
+    initialized = true;
+    console.log("ON KING MUSIC: Lavalink manager initialized");
+    return true;
+  })();
+  try { return await initPromise; }
+  finally { initPromise = null; }
+}
+
+function getState(guildId) {
+  if (!queues.has(guildId)) queues.set(guildId, { volume: 70, playlistName: null });
+  return queues.get(guildId);
+}
+
+function controlButtons() {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("okm:pause").setEmoji("⏸️").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("okm:resume").setEmoji("▶️").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId("okm:skip").setEmoji("⏭️").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId("okm:loop").setEmoji("🔁").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("okm:stop").setEmoji("⏹️").setStyle(ButtonStyle.Danger)
   )];
 }
-async function announce(guildId) {
-  const d = getQueue(guildId);
-  if (d.channel) await d.channel.send({ embeds: [embed(d)], components: buttons() }).catch(() => {});
+
+function nowPlayingEmbed(track, state) {
+  const info = track?.info || {};
+  return new EmbedBuilder()
+    .setColor(0xD4AF37)
+    .setTitle("👑 ON KING MUSIC • NOW PLAYING")
+    .setDescription("**[" + (info.title || "ไม่ทราบชื่อเพลง") + "](" + (info.uri || "https://discord.com") + ")**\nศิลปิน: " + (info.author || "ไม่ระบุ"))
+    .setThumbnail(info.artworkUrl || null)
+    .addFields(
+      { name: "เสียง", value: (state?.volume ?? 70) + "%", inline: true },
+      { name: "แหล่งเพลง", value: info.sourceName || "ไม่ระบุ", inline: true }
+    )
+    .setFooter({ text: "ON KING COMMUNITY • MUSIC" });
 }
-async function finish(guildId, client) {
-  const entry = players.get(guildId);
-  if (entry) { entry.player.removeAllListeners(); entry.player.stop(true); players.delete(guildId); }
-  queues.delete(guildId);
-  await require("./voice-presence").clearTemporaryVoiceChannel(client, guildId).catch(e => console.error("Music voice restore:", e));
+
+function isSpotifyUrl(value) {
+  return /^https?:\/\/open\.spotify\.com\//i.test(value);
 }
-async function next(guild, client) {
-  const d = getQueue(guild.id);
-  const connection = getVoiceConnection(guild.id);
-  if (!connection) return finish(guild.id, client);
-  const track = d.tracks.shift();
-  if (!track) { d.current = null; return finish(guild.id, client); }
-  d.current = track;
+function isYouTubePlaylist(value) {
   try {
-    const stream = await play.stream(track.url, { quality: 2 });
-    const resource = createAudioResource(stream.stream, { inputType: stream.type, inlineVolume: true });
-    resource.volume.setVolume(d.volume / 100);
-    const entry = players.get(guild.id);
-    entry.resource = resource;
-    connection.subscribe(entry.player);
-    entry.player.play(resource);
-    await announce(guild.id);
-  } catch (e) {
-    console.error("ON KING MUSIC stream:", e);
-    if (d.channel) await d.channel.send("เล่นเพลง " + track.title + " ไม่สำเร็จ ลองเพลงอื่นครับ").catch(() => {});
-    d.current = null;
-    return next(guild, client);
-  }
+    const u = new URL(value);
+    return /(^|\.)youtube\.com$/i.test(u.hostname) && u.searchParams.has("list");
+  } catch { return false; }
 }
-async function setupPlayer(guild, client, channel) {
-  let entry = players.get(guild.id);
-  if (!entry) {
-    const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
-    entry = { player, resource: null };
-    players.set(guild.id, entry);
-    player.on(AudioPlayerStatus.Idle, () => {
-      const d = queues.get(guild.id);
-      if (!d) return;
-      if (d.loop && d.current) d.tracks.unshift(d.current);
-      d.current = null;
-      next(guild, client).catch(console.error);
-    });
-    player.on("error", e => { console.error("ON KING MUSIC player:", e); player.stop(true); });
-  }
-  getQueue(guild.id).channel = channel;
-  return entry;
+function isDirectUrl(value) {
+  return /^https?:\/\//i.test(value);
 }
+
+async function loadTracks(player, query, requester) {
+  let source = "youtube";
+  if (isSpotifyUrl(query)) source = "spotify";
+  const result = await player.search({ query, source }, requester);
+  if (!result || !Array.isArray(result.tracks) || result.tracks.length === 0) {
+    const detail = result?.exception?.message || result?.message || "ไม่พบเพลงจากแหล่งที่เลือก";
+    throw new Error(detail);
+  }
+  const tracks = result.tracks;
+  const isPlaylist = result.loadType === "playlist" || isYouTubePlaylist(query) || (isSpotifyUrl(query) && tracks.length > 1);
+  return {
+    tracks: tracks.slice(0, 300),
+    playlistName: result.playlistInfo?.name || result.playlist?.name || (isPlaylist ? "Playlist" : null),
+    isPlaylist,
+    truncated: tracks.length > 300
+  };
+}
+
+async function finish(guildId, client, sendNotice = true) {
+  const player = manager?.getPlayer(guildId);
+  if (player) {
+    await player.destroy().catch(error => console.error("ON KING MUSIC destroy player:", error));
+    manager.deletePlayer(guildId);
+  }
+  queues.delete(guildId);
+  textChannels.delete(guildId);
+  await require("./voice-presence").clearTemporaryVoiceChannel(client, guildId).catch(error => console.error("ON KING MUSIC restore voice:", error));
+  if (sendNotice) console.log("ON KING MUSIC: stopped and restored permanent voice for", guildId);
+}
+
 async function handleCommand(i, client) {
-  const g = i.guild;
-  if (!g) { await i.reply({ content: "ใช้ระบบเพลงในเซิร์ฟเวอร์เท่านั้นครับ", ephemeral: true }); return true; }
-  const d = getQueue(g.id), name = i.commandName;
+  const guild = i.guild;
+  if (!guild) { await i.reply({ content: "ใช้ระบบเพลงในเซิร์ฟเวอร์เท่านั้นครับ", ephemeral: true }); return true; }
+  const name = i.commandName;
+
   if (name === "play") {
-    const member = await g.members.fetch(i.user.id).catch(() => null);
-    const vc = member?.voice?.channel;
-    if (!vc || !vc.isVoiceBased()) { await i.reply({ content: "กรุณาเข้าห้องเสียงก่อนใช้ /play ครับ", ephemeral: true }); return true; }
-    const me = await g.members.fetchMe();
-    if (!vc.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) { await i.reply({ content: "บอทต้องมีสิทธิ์ View Channel, Connect และ Speak ครับ", ephemeral: true }); return true; }
-    const query = i.options.getString("query", true);
+    const member = await guild.members.fetch(i.user.id).catch(() => null);
+    const voice = member?.voice?.channel;
+    if (!voice || !voice.isVoiceBased()) { await i.reply({ content: "กรุณาเข้าห้องเสียงก่อนใช้ /play ครับ", ephemeral: true }); return true; }
+    const me = await guild.members.fetchMe();
+    if (!voice.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) {
+      await i.reply({ content: "บอทต้องมีสิทธิ์ View Channel, Connect และ Speak ครับ", ephemeral: true }); return true;
+    }
     await i.deferReply();
     try {
-      let t;
-      if (play.yt_validate(query) === "video") {
-        const info = await play.video_basic_info(query), v = info.video_details;
-        t = { title: v.title, url: v.url, thumbnail: v.thumbnails?.[0]?.url, requester: i.user.tag };
-      } else {
-        const results = await play.search(query, { limit: 1, source: { youtube: "video" } });
-        if (!results.length) throw new Error("ไม่พบเพลง");
-        const v = results[0];
-        t = { title: v.title, url: v.url, thumbnail: v.thumbnails?.[0]?.url, requester: i.user.tag };
+      if (!await initialize(client) || !manager?.useable) throw new Error("ยังเชื่อมต่อ Lavalink ไม่สำเร็จ กรุณาตรวจสอบค่า LAVALINK_HOST / PORT / PASSWORD");
+      const query = i.options.getString("query", true).trim();
+      const state = getState(guild.id);
+      const existing = manager.getPlayer(guild.id);
+      if (existing && existing.voiceChannelId && existing.voiceChannelId !== voice.id) {
+        throw new Error("มีเพลงเล่นอยู่ในห้องเสียงอื่น กรุณาใช้ห้องเดียวกับบอทหรือหยุดเพลงก่อนครับ");
       }
-      await require("./voice-presence").setTemporaryVoiceChannel(client, g.id, vc.id);
-      if (!getVoiceConnection(g.id)) throw new Error("เชื่อมต่อห้องเสียงไม่สำเร็จ");
-      await setupPlayer(g, client, i.channel);
-      d.tracks.push(t);
-      const startNow = !d.current;
-      if (startNow) await next(g, client);
-      await i.editReply((startNow && d.current ? "กำลังเล่น " : "เพิ่มเข้าคิวแล้ว: ") + t.title);
-    } catch (e) { console.error("ON KING MUSIC /play:", e); await i.editReply("เล่นเพลงไม่สำเร็จ: " + e.message).catch(() => {}); }
+      await require("./voice-presence").setTemporaryVoiceChannel(client, guild.id, voice.id);
+      const player = existing || manager.createPlayer({
+        guildId: guild.id,
+        voiceChannelId: voice.id,
+        textChannelId: i.channelId,
+        selfDeaf: false,
+        selfMute: false,
+        volume: state.volume
+      });
+      textChannels.set(guild.id, i.channel);
+      await player.connect();
+      const loaded = await loadTracks(player, query, i.user);
+      for (const track of loaded.tracks) await player.queue.add(track);
+      state.playlistName = loaded.playlistName;
+      if (!player.playing) await player.play();
+      const message = loaded.isPlaylist
+        ? "เพิ่ม Playlist **" + loaded.playlistName + "** จำนวน " + loaded.tracks.length + " เพลงเข้าคิวแล้วครับ" + (loaded.truncated ? "\nหมายเหตุ: จำกัดการเพิ่มครั้งละ 300 เพลงเพื่อป้องกันภาระโฮสต์" : "")
+        : "เพิ่มเพลง **" + (loaded.tracks[0].info?.title || "เพลง") + "** เข้าคิวแล้วครับ";
+      await i.editReply(message);
+    } catch (error) {
+      console.error("ON KING MUSIC /play:", error);
+      await i.editReply("เล่นเพลงไม่สำเร็จ: " + error.message).catch(() => {});
+    }
     return true;
   }
-  const entry = players.get(g.id);
-  if (name === "pause") { if (entry) entry.player.pause(); await i.reply(entry ? "พักเพลงแล้วครับ" : "ไม่มีเพลงเล่นครับ"); return true; }
-  if (name === "resume") { if (entry) entry.player.unpause(); await i.reply(entry ? "เล่นเพลงต่อแล้วครับ" : "ไม่มีเพลงพักไว้ครับ"); return true; }
-  if (name === "skip") { if (entry && d.current) { entry.player.stop(true); await i.reply("ข้ามเพลงแล้วครับ"); } else await i.reply({ content: "ไม่มีเพลงให้ข้ามครับ", ephemeral: true }); return true; }
-  if (name === "queue") { await i.reply({ embeds: [new EmbedBuilder().setColor(0xD4AF37).setTitle("ON KING MUSIC • QUEUE").setDescription("กำลังเล่น: " + (d.current?.title || "ไม่มี") + "\n" + (d.tracks.map((t,n) => (n+1) + ". " + t.title).join("\n") || "ไม่มีเพลงถัดไป"))], ephemeral: true }); return true; }
-  if (name === "volume") { d.volume = i.options.getInteger("level", true); if (entry?.resource?.volume) entry.resource.volume.setVolume(d.volume / 100); await i.reply("ปรับเสียงเป็น " + d.volume + "% แล้วครับ"); return true; }
-  if (name === "stopmusic") { await finish(g.id, client); await i.reply("หยุดเพลงและกลับห้องเสียงประจำแล้วครับ"); return true; }
+
+  const player = manager?.getPlayer(guild.id);
+  const state = getState(guild.id);
+  if (name === "pause") {
+    if (player?.playing) { await player.pause(); await i.reply("พักเพลงแล้วครับ"); }
+    else await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true });
+    return true;
+  }
+  if (name === "resume") {
+    if (player) { await player.resume(); await i.reply("เล่นเพลงต่อแล้วครับ"); }
+    else await i.reply({ content: "ไม่มีเพลงให้เล่นต่อครับ", ephemeral: true });
+    return true;
+  }
+  if (name === "skip") {
+    if (player?.playing) { await player.skip(); await i.reply("ข้ามเพลงแล้วครับ"); }
+    else await i.reply({ content: "ไม่มีเพลงให้ข้ามครับ", ephemeral: true });
+    return true;
+  }
+  if (name === "queue") {
+    const current = player?.queue?.current;
+    const upcoming = player?.queue?.tracks || [];
+    const lines = upcoming.slice(0, 15).map((track, index) => (index + 1) + ". " + (track.info?.title || "ไม่ทราบชื่อ"));
+    await i.reply({
+      embeds: [new EmbedBuilder().setColor(0xD4AF37).setTitle("👑 ON KING MUSIC • QUEUE")
+        .setDescription("กำลังเล่น: " + (current?.info?.title || "ไม่มี") + "\n\n" + (lines.join("\n") || "ไม่มีเพลงถัดไป")
+          + (upcoming.length > 15 ? "\nและอีก " + (upcoming.length - 15) + " เพลง" : ""))],
+      ephemeral: true
+    });
+    return true;
+  }
+  if (name === "volume") {
+    state.volume = i.options.getInteger("level", true);
+    if (player) await player.setVolume(state.volume);
+    await i.reply("ปรับเสียงเป็น " + state.volume + "% แล้วครับ");
+    return true;
+  }
+  if (name === "stopmusic") {
+    await finish(guild.id, client, true);
+    await i.reply("หยุดเพลงและกลับห้องเสียงประจำแล้วครับ 👑");
+    return true;
+  }
   return false;
 }
+
 async function handleInteraction(i, client) {
   if (i.isChatInputCommand() && commands.some(c => c.name === i.commandName)) return handleCommand(i, client);
   if (!i.isButton() || !i.customId.startsWith("okm:")) return false;
-  const entry = players.get(i.guildId), d = queues.get(i.guildId);
-  if (!entry || !d) { await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true }); return true; }
+  const player = manager?.getPlayer(i.guildId);
+  if (!player) { await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true }); return true; }
   const action = i.customId.slice(4);
-  if (action === "pause") entry.player.pause();
-  else if (action === "resume") entry.player.unpause();
-  else if (action === "skip") entry.player.stop(true);
-  else if (action === "loop") d.loop = !d.loop;
-  else if (action === "stop") await finish(i.guildId, client);
-  await i.reply({ content: action === "loop" ? "เล่นซ้ำ" + (d.loop ? "เปิด" : "ปิด") + "แล้วครับ" : "รับคำสั่งแล้วครับ", ephemeral: true });
+  if (action === "pause") await player.pause();
+  else if (action === "resume") await player.resume();
+  else if (action === "skip") await player.skip();
+  else if (action === "stop") await finish(i.guildId, client, true);
+  await i.reply({ content: "รับคำสั่งแล้วครับ", ephemeral: true });
   return true;
 }
-module.exports = { commands, handleInteraction };
+
+module.exports = { commands, initialize, sendRawData, handleInteraction };
