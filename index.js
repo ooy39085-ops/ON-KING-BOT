@@ -643,6 +643,7 @@ async function syncAllGuildMembers(guild) {
 client.once(Events.ClientReady, async (readyClient) => {
   await cupid.restore(readyClient);
   console.log(`ON KING BOT ONLINE: ${readyClient.user.tag}`);
+  await music.initialize(readyClient).catch(error => console.error("ON KING MUSIC initialize failed:", error));
 
   readyClient.user.setPresence({
     activities: [{ name: "ON KING COMMUNITY", type: ActivityType.Watching }],
