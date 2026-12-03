@@ -135,21 +135,21 @@ function isDirectUrl(value) {
 function decodeXml(value) {
   return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'").replace(/&apos;/g, "'").replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">").replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([\\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+    .replace(/&gt;/g, ">").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
 }
 
 function youtubeUrlInfo(value) {
   try {
     const url = new URL(value);
-    const host = url.hostname.replace(/^www\\./i, "").toLowerCase();
+    const host = url.hostname.replace(/^www\./i, "").toLowerCase();
     if (!["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].includes(host)) return null;
     const listId = url.searchParams.get("list");
     let videoId = null;
     if (host === "youtu.be") videoId = url.pathname.split("/").filter(Boolean)[0] || null;
     else if (url.pathname === "/watch") videoId = url.searchParams.get("v");
     else {
-      const match = url.pathname.match(/^\\/(?:shorts|embed|live)\\/([^/?]+)/i);
+      const match = url.pathname.match(/^\/(?:shorts|embed|live)\/([^/?]+)/i);
       videoId = match?.[1] || null;
     }
     return { url: url.toString(), listId, videoId };
@@ -171,10 +171,10 @@ async function fetchYouTubePlaylist(listId) {
   const response = await fetch(endpoint, { signal: AbortSignal.timeout(12000) });
   if (!response.ok) throw new Error("อ่าน Playlist YouTube ไม่สำเร็จ (HTTP " + response.status + ")");
   const xml = await response.text();
-  const entries = [...xml.matchAll(/<entry>([\\s\\S]*?)<\\/entry>/gi)].map(match => {
+  const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/gi)].map(match => {
     const block = match[1];
-    const title = block.match(/<title>([\\s\\S]*?)<\\/title>/i)?.[1];
-    const videoId = block.match(/<yt:videoId>([\\s\\S]*?)<\\/yt:videoId>/i)?.[1];
+    const title = block.match(/<title>([\s\S]*?)<\/title>/i)?.[1];
+    const videoId = block.match(/<yt:videoId>([\s\S]*?)<\/yt:videoId>/i)?.[1];
     return { title: decodeXml(title), videoId: decodeXml(videoId) };
   }).filter(item => item.title && item.videoId);
   if (!entries.length) throw new Error("Playlist นี้ไม่มีวิดีโอที่เปิดให้เข้าถึง หรือ YouTube ไม่ส่งรายการกลับมา");
