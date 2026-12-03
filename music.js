@@ -73,8 +73,9 @@ async function initialize(client) {
       console.error("ON KING MUSIC track error:", payload?.exception || payload);
     });
     manager.on("queueEnd", async player => {
-      await finish(player.guildId, client, false);
+      // Keep the text channel reference before finish() clears per-guild state.
       const channel = textChannels.get(player.guildId);
+      await finish(player.guildId, client, false);
       if (channel) channel.send("คิวเพลงหมดแล้วครับ ON KING กลับห้องเสียงประจำให้แล้ว 👑").catch(() => {});
     });
     client.on("raw", sendRawData);
@@ -172,16 +173,21 @@ async function handleCommand(i, client) {
       await i.reply({ content: "บอทต้องมีสิทธิ์ View Channel, Connect และ Speak ครับ", ephemeral: true }); return true;
     }
     await i.deferReply();
+    let player = null;
+    let createdPlayer = false;
+    let switchedVoice = false;
     try {
       if (!await initialize(client) || !manager?.useable) throw new Error("ยังเชื่อมต่อ Lavalink ไม่สำเร็จ กรุณาตรวจสอบค่า LAVALINK_HOST / PORT / PASSWORD");
       const query = i.options.getString("query", true).trim();
+      if (!query) throw new Error("กรุณาระบุชื่อเพลงหรือลิงก์เพลงครับ");
       const state = getState(guild.id);
       const existing = manager.getPlayer(guild.id);
       if (existing && existing.voiceChannelId && existing.voiceChannelId !== voice.id) {
         throw new Error("มีเพลงเล่นอยู่ในห้องเสียงอื่น กรุณาใช้ห้องเดียวกับบอทหรือหยุดเพลงก่อนครับ");
       }
       await require("./voice-presence").setTemporaryVoiceChannel(client, guild.id, voice.id);
-      const player = existing || manager.createPlayer({
+      switchedVoice = true;
+      player = existing || manager.createPlayer({
         guildId: guild.id,
         voiceChannelId: voice.id,
         textChannelId: i.channelId,
@@ -189,6 +195,7 @@ async function handleCommand(i, client) {
         selfMute: false,
         volume: state.volume
       });
+      createdPlayer = !existing;
       textChannels.set(guild.id, i.channel);
       await player.connect();
       const loaded = await loadTracks(player, query, i.user);
@@ -201,6 +208,18 @@ async function handleCommand(i, client) {
       await i.editReply(message);
     } catch (error) {
       console.error("ON KING MUSIC /play:", error);
+      // Roll back a failed first request so the bot is not stranded in a temporary voice channel.
+      if (createdPlayer && player) {
+        await player.destroy().catch(() => {});
+        manager?.deletePlayer(guild.id);
+      }
+      if (switchedVoice && (!player || createdPlayer)) {
+        queues.delete(guild.id);
+        textChannels.delete(guild.id);
+        await require("./voice-presence").clearTemporaryVoiceChannel(client, guild.id).catch(restoreError =>
+          console.error("ON KING MUSIC rollback voice:", restoreError)
+        );
+      }
       await i.editReply("เล่นเพลงไม่สำเร็จ: " + error.message).catch(() => {});
     }
     return true;
