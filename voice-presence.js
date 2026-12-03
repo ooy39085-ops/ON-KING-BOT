@@ -123,9 +123,11 @@ async function setTemporaryVoiceChannel(client, guildId, channelId) {
   if (!channel || !channel.isVoiceBased()) throw new Error("ไม่พบห้องเสียงที่ต้องการเล่นเพลง");
   const me = await guild.members.fetchMe();
   if (!channel.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) throw new Error("บอทต้องมีสิทธิ์ View Channel, Connect และ Speak");
+  // Lavalink owns the temporary voice connection; do not create a competing @discordjs/voice connection.
   temporaryChannels.set(guildId, channelId);
-  await connectToPermanentRoom(client, guildId);
-  return getVoiceConnection(guildId);
+  const existingConnection = getVoiceConnection(guildId);
+  if (existingConnection) existingConnection.destroy();
+  return channel;
 }
 
 async function clearTemporaryVoiceChannel(client, guildId) {
