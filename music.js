@@ -132,17 +132,98 @@ function isDirectUrl(value) {
   return /^https?:\/\//i.test(value);
 }
 
+function decodeXml(value) {
+  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'").replace(/&apos;/g, "'").replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">").replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([\\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+
+function youtubeUrlInfo(value) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.replace(/^www\\./i, "").toLowerCase();
+    if (!["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].includes(host)) return null;
+    const listId = url.searchParams.get("list");
+    let videoId = null;
+    if (host === "youtu.be") videoId = url.pathname.split("/").filter(Boolean)[0] || null;
+    else if (url.pathname === "/watch") videoId = url.searchParams.get("v");
+    else {
+      const match = url.pathname.match(/^\\/(?:shorts|embed|live)\\/([^/?]+)/i);
+      videoId = match?.[1] || null;
+    }
+    return { url: url.toString(), listId, videoId };
+  } catch { return null; }
+}
+
+async function fetchYouTubeTitle(url) {
+  const endpoint = "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(url);
+  const response = await fetch(endpoint, { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error("อ่านชื่อวิดีโอ YouTube ไม่สำเร็จ (HTTP " + response.status + ")");
+  const data = await response.json();
+  const title = [data.title, data.author_name].filter(Boolean).join(" ");
+  if (!title) throw new Error("YouTube ไม่ส่งชื่อวิดีโอกลับมา");
+  return title;
+}
+
+async function fetchYouTubePlaylist(listId) {
+  const endpoint = "https://www.youtube.com/feeds/videos.xml?playlist_id=" + encodeURIComponent(listId);
+  const response = await fetch(endpoint, { signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error("อ่าน Playlist YouTube ไม่สำเร็จ (HTTP " + response.status + ")");
+  const xml = await response.text();
+  const entries = [...xml.matchAll(/<entry>([\\s\\S]*?)<\\/entry>/gi)].map(match => {
+    const block = match[1];
+    const title = block.match(/<title>([\\s\\S]*?)<\\/title>/i)?.[1];
+    const videoId = block.match(/<yt:videoId>([\\s\\S]*?)<\\/yt:videoId>/i)?.[1];
+    return { title: decodeXml(title), videoId: decodeXml(videoId) };
+  }).filter(item => item.title && item.videoId);
+  if (!entries.length) throw new Error("Playlist นี้ไม่มีวิดีโอที่เปิดให้เข้าถึง หรือ YouTube ไม่ส่งรายการกลับมา");
+  return entries.slice(0, 15);
+}
+
+async function searchYouTubeTitle(player, title, requester) {
+  const result = await player.search({ query: title }, requester);
+  const track = result?.tracks?.[0];
+  if (!track) return null;
+  return track;
+}
+
 async function loadTracks(player, query, requester) {
-  // Lavahost's built-in search uses the "search:" prefix, which is optional.
-  // The manager default is set to "search" and custom sources are enabled,
-  // so plain text uses Lavahost search while direct URLs are resolved as links.
+  const youtube = youtubeUrlInfo(query);
+  if (youtube) {
+    if (youtube.listId) {
+      const entries = await fetchYouTubePlaylist(youtube.listId);
+      const tracks = [];
+      // Lavahost resolves YouTube by search, not by a direct YouTube URL.
+      // Resolve playlist entries by title with a small fixed cap to avoid flooding the node.
+      for (const entry of entries) {
+        const track = await searchYouTubeTitle(player, entry.title, requester);
+        if (track) tracks.push(track);
+      }
+      if (!tracks.length) throw new Error("ค้นหาเพลงจาก Playlist นี้ไม่พบครับ");
+      return {
+        tracks,
+        playlistName: "YouTube Playlist",
+        isPlaylist: true,
+        truncated: entries.length >= 15
+      };
+    }
+    if (!youtube.videoId) throw new Error("ลิงก์ YouTube นี้ไม่พบรหัสวิดีโอครับ");
+    const title = await fetchYouTubeTitle(youtube.url);
+    const track = await searchYouTubeTitle(player, title, requester);
+    if (!track) throw new Error("Lavahost ค้นหาเพลงจากชื่อวิดีโอ YouTube นี้ไม่พบครับ");
+    return { tracks: [track], playlistName: null, isPlaylist: false, truncated: false };
+  }
+
+  // Preserve Lavahost's native direct URL handling for Spotify, Tidal and Deezer,
+  // plus built-in text search for ordinary song names.
   const result = await player.search({ query }, requester);
   if (!result || !Array.isArray(result.tracks) || result.tracks.length === 0) {
     const detail = result?.exception?.message || result?.message || "ไม่พบเพลงจากแหล่งที่เลือก";
     throw new Error(detail);
   }
   const tracks = result.tracks;
-  const isPlaylist = result.loadType === "playlist" || isYouTubePlaylist(query) || (isSpotifyUrl(query) && tracks.length > 1);
+  const isPlaylist = result.loadType === "playlist" || (isSpotifyUrl(query) && tracks.length > 1);
   return {
     tracks: tracks.slice(0, 300),
     playlistName: result.playlistInfo?.name || result.playlist?.name || (isPlaylist ? "Playlist" : null),
