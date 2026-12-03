@@ -15,6 +15,6 @@
     "@discordjs/voice": "^0.18.0",
     "@supabase/supabase-js": "^2",
     "sharp": "^0.35.5",
-    "play-dl": "^1.9.7"
+    "lavalink-client": "^2.3.6"
   }
 }
