@@ -129,10 +129,11 @@ function isDirectUrl(value) {
 }
 
 async function loadTracks(player, query, requester) {
-  // Lavahost exposes a provider-managed search source. Do not force
-  // "youtube" or "spotify" as a Lavalink source name.
-  // Direct Spotify URLs are resolved by Lavahost's built-in loader.
-  const result = await player.search({ query }, requester);
+  // Use the raw Lavalink node search endpoint. player.search() in
+  // lavalink-client 2.3.x applies its default YouTube source and validates
+  // that source locally, which conflicts with Lavahost's provider-managed
+  // search endpoint. node.search() sends the query without forcing a source.
+  const result = await player.node.search({ query }, requester);
   if (!result || !Array.isArray(result.tracks) || result.tracks.length === 0) {
     const detail = result?.exception?.message || result?.message || "ไม่พบเพลงจากแหล่งที่เลือก";
     throw new Error(detail);
