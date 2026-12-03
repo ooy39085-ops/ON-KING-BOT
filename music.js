@@ -3,6 +3,7 @@ const { LavalinkManager } = require("lavalink-client");
 
 const queues = new Map();
 const textChannels = new Map();
+const controlMessages = new Map();
 let manager = null;
 let initialized = false;
 let initPromise = null;
@@ -68,9 +69,8 @@ async function initialize(client) {
     });
     manager.on("nodeConnect", node => console.log("ON KING MUSIC: Lavalink connected:", node.id));
     manager.on("nodeError", (node, error) => console.error("ON KING MUSIC Lavalink node error:", node.id, error));
-    manager.on("trackStart", (player, track) => {
-      const channel = textChannels.get(player.guildId);
-      if (channel) channel.send({ embeds: [nowPlayingEmbed(track, queues.get(player.guildId))], components: controlButtons() }).catch(() => {});
+    manager.on("trackStart", async (player, track) => {
+      await publishNowPlaying(player, track);
     });
     manager.on("trackError", (player, track, payload) => {
       console.error("ON KING MUSIC track error:", payload?.exception || payload);
@@ -96,13 +96,56 @@ function getState(guildId) {
   return queues.get(guildId);
 }
 
-function controlButtons() {
-  return [new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("okm:pause").setEmoji("⏸️").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId("okm:resume").setEmoji("▶️").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("okm:skip").setEmoji("⏭️").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId("okm:stop").setEmoji("⏹️").setStyle(ButtonStyle.Danger)
-  )];
+function controlButtons(player, state) {
+  const paused = Boolean(player?.paused);
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("okm:toggle").setEmoji(paused ? "▶️" : "⏸️").setLabel(paused ? "เล่นต่อ" : "พักเพลง").setStyle(paused ? ButtonStyle.Success : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("okm:skip").setEmoji("⏭️").setLabel("เพลงถัดไป").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("okm:vol_down").setEmoji("🔉").setLabel("ลดเสียง").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("okm:vol_up").setEmoji("🔊").setLabel("เพิ่มเสียง").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("okm:queue").setEmoji("📜").setLabel("ดูคิว").setStyle(ButtonStyle.Primary)
+    ),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("okm:stop").setEmoji("⏹️").setLabel("หยุดเพลง").setStyle(ButtonStyle.Danger)
+    )
+  ];
+}
+
+async function publishNowPlaying(player, track) {
+  const channel = textChannels.get(player.guildId);
+  if (!channel) return;
+  const state = getState(player.guildId);
+  const payload = { embeds: [nowPlayingEmbed(track, state)], components: controlButtons(player, state) };
+  const previous = controlMessages.get(player.guildId);
+  try {
+    if (previous && previous.channelId === channel.id) await previous.edit(payload);
+    else controlMessages.set(player.guildId, await channel.send(payload));
+  } catch (error) { console.error("ON KING MUSIC control panel update failed:", error.message); }
+}
+
+async function refreshControlMessage(guildId, player) {
+  const message = controlMessages.get(guildId);
+  if (!message || !player) return;
+  try { await message.edit({ components: controlButtons(player, getState(guildId)) }); }
+  catch (error) { console.error("ON KING MUSIC control panel refresh failed:", error.message); }
+}
+
+async function closeControlMessage(guildId, content = "⏹️ เพลงจบแล้วครับ") {
+  const message = controlMessages.get(guildId);
+  if (message) {
+    await message.edit({ content, embeds: [], components: [] }).catch(() => {});
+    controlMessages.delete(guildId);
+  }
+}
+
+function queueEmbed(player) {
+  const current = player?.queue?.current;
+  const upcoming = player?.queue?.tracks || [];
+  const lines = upcoming.slice(0, 15).map((track, index) => (index + 1) + ". " + (track.info?.title || "ไม่ทราบชื่อเพลง"));
+  return new EmbedBuilder().setColor(0xD4AF37).setTitle("👑 ON KING MUSIC • QUEUE")
+    .setDescription("กำลังเล่น: " + (current?.info?.title || "ไม่มี") + "\n\n" + (lines.join("\n") || "ไม่มีเพลงถัดไป")
+      + (upcoming.length > 15 ? "\nและอีก " + (upcoming.length - 15) + " เพลง" : ""));
 }
 
 function nowPlayingEmbed(track, state) {
@@ -234,6 +277,7 @@ async function loadTracks(player, query, requester) {
 }
 
 async function finish(guildId, client, sendNotice = true) {
+  await closeControlMessage(guildId, "⏹️ หยุดเพลงแล้วครับ ON KING กลับห้องเสียงประจำให้แล้ว 👑");
   const player = manager?.getPlayer(guildId);
   if (player) {
     await player.destroy().catch(error => console.error("ON KING MUSIC destroy player:", error));
@@ -314,12 +358,12 @@ async function handleCommand(i, client) {
   const player = manager?.getPlayer(guild.id);
   const state = getState(guild.id);
   if (name === "pause") {
-    if (player?.playing) { await player.pause(); await i.reply("พักเพลงแล้วครับ"); }
+    if (player?.playing) { await player.pause(); await refreshControlMessage(guild.id, player); await i.reply("พักเพลงแล้วครับ"); }
     else await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true });
     return true;
   }
   if (name === "resume") {
-    if (player) { await player.resume(); await i.reply("เล่นเพลงต่อแล้วครับ"); }
+    if (player) { await player.resume(); await refreshControlMessage(guild.id, player); await i.reply("เล่นเพลงต่อแล้วครับ"); }
     else await i.reply({ content: "ไม่มีเพลงให้เล่นต่อครับ", ephemeral: true });
     return true;
   }
@@ -329,20 +373,12 @@ async function handleCommand(i, client) {
     return true;
   }
   if (name === "queue") {
-    const current = player?.queue?.current;
-    const upcoming = player?.queue?.tracks || [];
-    const lines = upcoming.slice(0, 15).map((track, index) => (index + 1) + ". " + (track.info?.title || "ไม่ทราบชื่อ"));
-    await i.reply({
-      embeds: [new EmbedBuilder().setColor(0xD4AF37).setTitle("👑 ON KING MUSIC • QUEUE")
-        .setDescription("กำลังเล่น: " + (current?.info?.title || "ไม่มี") + "\n\n" + (lines.join("\n") || "ไม่มีเพลงถัดไป")
-          + (upcoming.length > 15 ? "\nและอีก " + (upcoming.length - 15) + " เพลง" : ""))],
-      ephemeral: true
-    });
+    await i.reply({ embeds: [queueEmbed(player)], ephemeral: true });
     return true;
   }
   if (name === "volume") {
     state.volume = i.options.getInteger("level", true);
-    if (player) await player.setVolume(state.volume);
+    if (player) { await player.setVolume(state.volume); await refreshControlMessage(guild.id, player); }
     await i.reply("ปรับเสียงเป็น " + state.volume + "% แล้วครับ");
     return true;
   }
@@ -359,12 +395,29 @@ async function handleInteraction(i, client) {
   if (!i.isButton() || !i.customId.startsWith("okm:")) return false;
   const player = manager?.getPlayer(i.guildId);
   if (!player) { await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true }); return true; }
+  const member = await i.guild.members.fetch(i.user.id).catch(() => null);
+  if (!member?.voice?.channelId || member.voice.channelId !== player.voiceChannelId) {
+    await i.reply({ content: "กรุณาอยู่ในห้องเสียงเดียวกับบอทก่อนใช้ปุ่มควบคุมเพลงครับ", ephemeral: true });
+    return true;
+  }
   const action = i.customId.slice(4);
-  if (action === "pause") await player.pause();
-  else if (action === "resume") await player.resume();
-  else if (action === "skip") await player.skip();
-  else if (action === "stop") await finish(i.guildId, client, true);
-  await i.reply({ content: "รับคำสั่งแล้วครับ", ephemeral: true });
+  const state = getState(i.guildId);
+  if (action === "toggle" || action === "pause" || action === "resume") {
+    if (action === "pause" || (action === "toggle" && !player.paused)) await player.pause();
+    else await player.resume();
+    await i.update({ components: controlButtons(player, state) });
+    return true;
+  }
+  if (action === "skip") { await i.deferUpdate(); await player.skip(); return true; }
+  if (action === "vol_down" || action === "vol_up") {
+    state.volume = Math.max(0, Math.min(100, state.volume + (action === "vol_up" ? 10 : -10)));
+    await player.setVolume(state.volume);
+    await i.update({ embeds: [nowPlayingEmbed(player.queue?.current, state)], components: controlButtons(player, state) });
+    return true;
+  }
+  if (action === "queue") { await i.reply({ embeds: [queueEmbed(player)], ephemeral: true }); return true; }
+  if (action === "stop") { await i.deferUpdate(); await finish(i.guildId, client, true); return true; }
+  await i.reply({ content: "ไม่รู้จักคำสั่งควบคุมนี้ครับ", ephemeral: true });
   return true;
 }
 
