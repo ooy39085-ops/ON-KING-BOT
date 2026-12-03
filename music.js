@@ -56,7 +56,6 @@ async function initialize(client) {
       client: { id: client.user.id, username: client.user.username },
       autoSkip: true,
       playerOptions: {
-        defaultSearchPlatform: "youtube",
         applyVolumeAsFilter: false,
         onDisconnect: { autoReconnect: true, destroyPlayer: false },
         onEmptyQueue: { destroyAfterMs: 0 }
@@ -130,9 +129,10 @@ function isDirectUrl(value) {
 }
 
 async function loadTracks(player, query, requester) {
-  let source = "youtube";
-  if (isSpotifyUrl(query)) source = "spotify";
-  const result = await player.search({ query, source }, requester);
+  // Lavahost exposes a provider-managed search source. Do not force
+  // "youtube" or "spotify" as a Lavalink source name.
+  // Direct Spotify URLs are resolved by Lavahost's built-in loader.
+  const result = await player.search({ query }, requester);
   if (!result || !Array.isArray(result.tracks) || result.tracks.length === 0) {
     const detail = result?.exception?.message || result?.message || "ไม่พบเพลงจากแหล่งที่เลือก";
     throw new Error(detail);
