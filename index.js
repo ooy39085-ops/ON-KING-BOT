@@ -172,7 +172,14 @@ function selectionComponents(userId, selection = {}) {
 
   return [
     new ActionRowBuilder().addComponents(genderMenu),
-    new ActionRowBuilder().addComponents(preferenceMenu)
+    new ActionRowBuilder().addComponents(preferenceMenu),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId("sm_submit")
+        .setLabel("ยืนยันและเริ่มจับคู่")
+        .setEmoji("💛")
+        .setStyle(ButtonStyle.Success)
+    )
   ];
 }
 
@@ -181,15 +188,15 @@ function createPanelEmbed() {
     .setColor(0xD4AF37)
     .setTitle("👑 ON KING SWEET MATCH")
     .setDescription([
-      "เลือกเพศของตัวเองและเพศที่ต้องการพบก่อน แล้วเข้าห้องเสียงเพื่อเริ่มค้นหาอัตโนมัติ",
+      "เลือกเพศของตัวเองและเพศที่ต้องการพบ แล้วกดปุ่มเริ่มจับคู่ได้ทันที ไม่ต้องเข้าห้องเสียงก่อน",
       "",
       "• เลือกเพศของตัวเองและเพศที่ต้องการพบ",
       "• ระบบจับคู่เมื่อเงื่อนไขตรงกันทั้งสองฝ่าย",
       "• ค้นหาสูงสุด 3 นาที หากไม่พบคู่ ระบบยกเลิกให้อัตโนมัติ",
-      "• เมื่อพบคู่ จะสร้างห้องเสียงส่วนตัวให้คุยได้ไม่จำกัดเวลา",
+      "• เมื่อพบคู่ ระบบจะสร้างห้องเสียงส่วนตัวให้ทั้งสองคน พร้อมปุ่มกดเข้าห้อง",
       "• หากฝ่ายใดออกจากห้อง ระบบจะแจ้งอีกฝ่ายและปิดห้อง",
       "",
-      "หมายเหตุ: กรุณาเข้าห้องเสียงรอจับคู่ที่แอดมินกำหนดไว้ เพื่อเริ่มค้นหาอัตโนมัติ"
+      "หมายเหตุ: หากอยู่ในห้องเสียงอยู่แล้ว บอทจะพยายามย้ายเข้าห้องคู่ให้ หากยังไม่ได้อยู่ในห้องเสียง ให้กดปุ่มเข้าห้องที่ระบบส่งให้"
     ].join("\n"))
     .setFooter({ text: "ON KING COMMUNITY • Sweet Match" });
 }
@@ -293,11 +300,8 @@ async function tryMatch(guild, newEntry) {
   const firstMember = await guild.members.fetch(current.userId).catch(() => null);
   const secondMember = await guild.members.fetch(partner.userId).catch(() => null);
 
-  const waitingVoiceChannelId = sweetSettings[guild.id]?.waitingVoiceChannelId;
-  if (!firstMember || !secondMember ||
-      firstMember.voice.channelId !== waitingVoiceChannelId ||
-      secondMember.voice.channelId !== waitingVoiceChannelId) {
-    const message = "การจับคู่ยกเลิก เพราะสมาชิกคนใดคนหนึ่งออกจากห้องเสียงรอจับคู่ กรุณากลับเข้าห้องรอแล้วเริ่มใหม่";
+  if (!firstMember || !secondMember) {
+    const message = "จับคู่ไม่สำเร็จ เพราะไม่พบสมาชิกคนใดคนหนึ่งในเซิร์ฟเวอร์ กรุณาลองใหม่ครับ";
     await current.interaction.editReply({ content: message, components: [] }).catch(() => {});
     await partner.interaction.editReply({ content: message, components: [] }).catch(() => {});
     return true;
@@ -370,16 +374,36 @@ async function tryMatch(guild, newEntry) {
     activeUsers.set(current.userId, voiceChannel.id);
     activeUsers.set(partner.userId, voiceChannel.id);
 
-    await firstMember.voice.setChannel(voiceChannel);
-    await secondMember.voice.setChannel(voiceChannel);
+    const moved = new Set();
+    for (const member of [firstMember, secondMember]) {
+      if (!member.voice.channelId) continue;
+      try {
+        await member.voice.setChannel(voiceChannel, "ย้ายสมาชิกเข้าห้องคู่ ON KING SWEET MATCH");
+        moved.add(member.id);
+      } catch (moveError) {
+        console.warn(`ย้ายสมาชิก ${member.id} เข้าห้อง Sweet Match ไม่สำเร็จ:`, moveError.message);
+      }
+    }
 
+    const joinRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel("เข้าห้องเสียงคู่ของคุณ")
+        .setStyle(ButtonStyle.Link)
+        .setURL(`https://discord.com/channels/${guild.id}/${voiceChannel.id}`)
+    );
+    const resultMessage = (memberId) => {
+      const wasMoved = moved.has(memberId);
+      return wasMoved
+        ? `💛 พบคู่แล้ว! บอทย้ายคุณเข้าห้องส่วนตัว ${voiceChannel} แล้วครับ หากหลุดจากห้องสามารถกดปุ่มด้านล่างเพื่อกลับเข้าไปได้`
+        : `💛 พบคู่แล้ว! สร้างห้องเสียงส่วนตัว ${voiceChannel} ให้แล้วครับ กดปุ่มด้านล่างเพื่อเข้าห้องได้เลย (บอทไม่สามารถพาคนที่ยังไม่ได้อยู่ในห้องเสียงเข้าไปเองได้)`;
+    };
     await current.interaction.editReply({
-      content: `💛 พบคู่แล้ว! ย้ายคุณเข้าห้องเสียงส่วนตัว ${voiceChannel} เรียบร้อย คุยกันได้ไม่จำกัดเวลาครับ`,
-      components: []
+      content: resultMessage(current.userId),
+      components: [joinRow]
     }).catch(() => {});
     await partner.interaction.editReply({
-      content: `💛 พบคู่แล้ว! ย้ายคุณเข้าห้องเสียงส่วนตัว ${voiceChannel} เรียบร้อย คุยกันได้ไม่จำกัดเวลาครับ`,
-      components: []
+      content: resultMessage(partner.userId),
+      components: [joinRow]
     }).catch(() => {});
     return true;
   } catch (error) {
@@ -402,16 +426,8 @@ async function beginSearch(interaction, selection) {
     return;
   }
   const searchingMember = await guild.members.fetch(interaction.user.id).catch(() => null);
-  const waitingVoiceChannelId = sweetSettings[guild.id]?.waitingVoiceChannelId;
-  if (!waitingVoiceChannelId) {
-    await interaction.editReply({ content: "แอดมินยังไม่ได้ตั้งค่าห้องเสียงรอจับคู่ กรุณาใช้ /sweetmatch setup ก่อนครับ", components: [] });
-    return;
-  }
-  if (searchingMember?.voice?.channelId !== waitingVoiceChannelId) {
-    await interaction.editReply({
-      content: "กรุณาเข้าห้องเสียงรอจับคู่ ON KING SWEET MATCH ที่แอดมินกำหนดไว้ก่อนครับ",
-      components: []
-    });
+  if (!searchingMember) {
+    await interaction.editReply({ content: "ไม่พบข้อมูลสมาชิกในเซิร์ฟเวอร์ กรุณาลองใหม่ครับ", components: [] });
     return;
   }
   if (activeUsers.has(interaction.user.id)) {
@@ -517,9 +533,9 @@ const commands = [
         .addChannelOption(option =>
           option
             .setName("waiting_voice")
-            .setDescription("ห้องเสียงรอจับคู่ สมาชิกเข้าห้องนี้เพื่อเริ่มค้นหาอัตโนมัติ")
+            .setDescription("ห้องเสียงรอจับคู่เดิม (ไม่จำเป็นต้องตั้งค่าแล้ว)")
             .addChannelTypes(ChannelType.GuildVoice)
-            .setRequired(true)
+            .setRequired(false)
         )
     )
     .addSubcommand(subcommand =>
@@ -771,7 +787,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (subcommand === "setup") {
           const panelChannel = interaction.options.getChannel("panel_channel");
           const category = interaction.options.getChannel("voice_category");
-          const waitingVoice = interaction.options.getChannel("waiting_voice", true);
+          const waitingVoice = interaction.options.getChannel("waiting_voice");
           const me = await interaction.guild.members.fetchMe();
           const panelPermissions = panelChannel.permissionsFor(me);
           const categoryPermissions = category.permissionsFor(me);
@@ -790,19 +806,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
           if (!categoryPermissions?.has([
             PermissionFlagsBits.ViewChannel,
-            PermissionFlagsBits.ManageChannels,
-            PermissionFlagsBits.MoveMembers
+            PermissionFlagsBits.ManageChannels
           ])) {
             await interaction.reply({
-              content: "บอทต้องมีสิทธิ์ View Channel, Manage Channels และ Move Members ในหมวดหมู่ห้องเสียงครับ",
-              ephemeral: true
-            });
-            return;
-          }
-
-          if (!waitingVoice.permissionsFor(me)?.has(PermissionFlagsBits.ViewChannel)) {
-            await interaction.reply({
-              content: "บอทต้องมีสิทธิ์ View Channel ในห้องเสียงรอจับคู่ครับ",
+              content: "บอทต้องมีสิทธิ์ View Channel และ Manage Channels ในหมวดหมู่ห้องเสียงครับ",
               ephemeral: true
             });
             return;
@@ -812,7 +819,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             ...(sweetSettings[interaction.guildId] || {}),
             panelChannelId: panelChannel.id,
             categoryChannelId: category.id,
-            waitingVoiceChannelId: waitingVoice.id
+            waitingVoiceChannelId: waitingVoice?.id || null
           };
 
           try {
@@ -827,7 +834,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           }
 
           await interaction.reply({
-            content: `บันทึกการตั้งค่าแล้วครับ\nห้องแผงจับคู่: ${panelChannel}\nห้องเสียงรอจับคู่: ${waitingVoice}\nหมวดหมู่ห้องเสียงส่วนตัว: ${category}\nกำลังส่งแผงปุ่มจับคู่...`,
+            content: `บันทึกการตั้งค่าแล้วครับ\nห้องแผงจับคู่: ${panelChannel}\nหมวดหมู่ห้องเสียงส่วนตัว: ${category}\nไม่จำเป็นต้องเข้าห้องเสียงรอก่อนเริ่มจับคู่แล้วครับ\nกำลังส่งแผงปุ่มจับคู่...`,
             ephemeral: true
           });
           await sendPanel(panelChannel);
@@ -865,7 +872,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         const current = selections.get(interaction.user.id) || {};
         selections.set(interaction.user.id, current);
         await interaction.reply({
-          content: "เลือกเพศของตัวเองและเพศที่ต้องการพบครับ เมื่อเลือกครบแล้ว หากอยู่ในห้องเสียงจะเริ่มค้นหาอัตโนมัติ หรือเลือกไว้ก่อนแล้วค่อยเข้าห้องเสียงก็ได้ครับ",
+          content: "เลือกเพศของตัวเองและเพศที่ต้องการพบ จากนั้นกด “ยืนยันและเริ่มจับคู่” ได้เลยครับ ไม่ต้องอยู่ในห้องเสียง",
           components: selectionComponents(interaction.user.id, current),
           ephemeral: true
         });
@@ -910,17 +917,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (kind === "sm_preference") selection.preference = interaction.values[0];
       selections.set(ownerId, selection);
       if (selection.gender && selection.preference) {
-        const guild = interaction.guild || [...client.guilds.cache.values()].find(g => g.members.cache.has(ownerId));
-        const member = guild ? await guild.members.fetch(ownerId).catch(() => null) : null;
-        const waitingVoiceId = guild ? sweetSettings[guild.id]?.waitingVoiceChannelId : null;
-        if (member?.voice?.channelId && member.voice.channelId === waitingVoiceId) {
-          await interaction.deferUpdate();
-          await beginSearch(interaction, selection);
-          selections.delete(ownerId);
-          return;
-        }
         await interaction.update({
-          content: "บันทึกการตั้งค่าเรียบร้อยครับ 💛 เมื่อคุณเข้าห้องเสียงรอจับคู่ ON KING SWEET MATCH ระบบจะเริ่มค้นหาอัตโนมัติ",
+          content: "เลือกข้อมูลครบแล้วครับ 💛 กดปุ่ม “ยืนยันและเริ่มจับคู่” เพื่อเริ่มค้นหาได้เลย",
           components: selectionComponents(ownerId, selection)
         });
         return;
@@ -942,36 +940,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
-  const waitingVoiceId = sweetSettings[oldState.guild.id]?.waitingVoiceChannelId;
-  if (oldState.channelId === waitingVoiceId && newState.channelId !== waitingVoiceId) {
-    const queued = await removeFromQueue(oldState.guild.id, oldState.id);
-    if (queued) {
-      await queued.interaction.editReply({
-        content: "คุณออกจากห้องเสียงรอจับคู่แล้ว ระบบจึงยกเลิกการค้นหาให้ครับ หากต้องการจับคู่อีกครั้งให้กลับเข้าห้องรอจับคู่",
-        components: []
-      }).catch(() => {});
-    }
-  }
-  if (newState.channelId && oldState.channelId !== newState.channelId) {
-    const waitingVoiceId = sweetSettings[newState.guild.id]?.waitingVoiceChannelId;
-    const selection = selections.get(newState.id);
-    const queue = getQueue(newState.guild.id);
-    const alreadySearching = queue.some(entry => entry.userId === newState.id);
-    if (newState.channelId === waitingVoiceId && selection?.gender && selection?.preference && !activeUsers.has(newState.id) && !alreadySearching) {
-      const member = newState.member || await newState.guild.members.fetch(newState.id).catch(() => null);
-      if (member) {
-        const dm = await member.send("💛 คุณเข้าห้องเสียงแล้ว ระบบกำลังเริ่มค้นหาคู่ ON KING SWEET MATCH อัตโนมัติครับ").catch(() => null);
-        const autoInteraction = {
-          guild: newState.guild,
-          guildId: newState.guild.id,
-          user: member.user,
-          editReply: async payload => { if (dm) await dm.edit(payload).catch(() => {}); }
-        };
-        await beginSearch(autoInteraction, selection);
-        selections.delete(newState.id);
-      }
-    }
-  }
   if (!oldState.channelId || oldState.channelId === newState.channelId) return;
   const match = activeMatches.get(oldState.channelId);
   if (!match || !match.userIds.includes(oldState.id)) return;
