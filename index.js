@@ -20,6 +20,7 @@ const {
 const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-presence");
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
+const { createArthurAI } = require("./arthur-ai");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -42,8 +43,9 @@ if (fs.existsSync(CONFIG_PATH)) {
 
 if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Hostrix");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent]
 });
+const arthurAI = createArthurAI();
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
@@ -957,6 +959,14 @@ client.on(Events.ChannelDelete, (channel) => {
     const match = activeMatches.get(channel.id);
     activeMatches.delete(channel.id);
     for (const userId of match.userIds) activeUsers.delete(userId);
+  }
+});
+
+client.on(Events.MessageCreate, async (message) => {
+  try {
+    await arthurAI.handleMessage(message);
+  } catch (error) {
+    console.error("ARTHUR message handler error:", error);
   }
 });
 
