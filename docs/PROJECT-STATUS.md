@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-11-19  
 Repository: `ooy39085-ops/ON-KING-BOT`  
-Working branch: `feature/owner-only-cupid-card-editor-20261119`
+Working branch: `work/onking-community-integration-20261205`
 
 This document records the agreed scope so future code changes preserve existing work and do not silently change the architecture.
 
@@ -18,7 +18,7 @@ These are source-level observations, not claims that a live bot is currently run
 - **Website/Supabase member sync** — source includes member add/update/remove handling and bulk sync logic. The existing ON KING Supabase project and its schema/policies are to be preserved.
 - **Owner/Admin Dashboard API** — `dashboard-api.js` exposes `/health`, `/api/dashboard`, `/api/channels`, `/api/presence`, and `/api/message`. These routes validate a Supabase bearer session and an Owner/Admin role in `user_roles`.
 - **Server-owner Card Studio API** — exposes `/api/card-guilds`, `/api/card-settings` (GET/POST), requiring the linked Discord account to own the guild according to Discord API.
-- **Music playback** — explicitly removed from ON KING BOT at the owner’s request. Music slash commands, playback handler, `music.js`, music-only folders, and `play-dl` dependency are removed. `@discordjs/voice` remains because permanent voice presence and Sweet Match need it.
+- **ON KING MUSIC (working branch)** — `music.js` is present and loaded by `index.js`; it registers `/play`, `/pause`, `/resume`, `/skip`, `/queue`, `/volume`, `/stopmusic`, and `/music`. It supports YouTube URL/title search, YouTube playlist import (bounded to protect the host), Lavalink-native Spotify URL handling/search, queue controls, favorites, lyrics lookup, play statistics, now-playing messages, and the current song under the voice-channel name. No vote-to-skip system is present. Playback requires a reachable Lavalink node and `LAVALINK_HOST`, `LAVALINK_PASSWORD` (optional `LAVALINK_PORT`, `LAVALINK_ID`, `LAVALINK_SECURE`). Static source presence does not prove live playback.
 
 ## 2. Agreed architecture and permissions
 
@@ -30,9 +30,12 @@ These are source-level observations, not claims that a live bot is currently run
 - The voice-room selection is administrator-controlled; ordinary members must not be able to change it.
 - Preserve current user data and configuration JSON files.
 
-### Music removal
-- No music playback is part of ON KING BOT. Do not reintroduce music commands or playback dependencies unless the owner explicitly asks.
-- Migration must be staged so the existing main bot does not lose working functionality.
+### Music playback (current working branch)
+- Keep the music module and its Lavalink dependency on the integration branch because the owner has explicitly resumed the music feature work.
+- Preserve YouTube / Spotify handling, playlist support, queue controls, favorites, lyrics, statistics, and voice-channel song status.
+- Do not add a vote system; the owner explicitly removed voting.
+- Keep voice-presence and Sweet Match behavior intact while music temporarily uses a voice channel; restore the permanent voice channel after playback ends.
+- Do not merge this branch into `main` or start the bot until static checks and the owner-approved live test are complete.
 
 ### Website Bot Center
 - Public/member-facing Bot Center includes the **“เพิ่ม ON KING BOT เข้าไปในเซิร์ฟเวอร์”** invite flow.
@@ -49,7 +52,7 @@ These are source-level observations, not claims that a live bot is currently run
 4. **Authorization** — test Owner, Admin, and ordinary-member denial when live testing is approved. Keep the API's server-side Supabase session and `user_roles` checks.
 5. **Discord permissions** — verify bot permissions and selected guild/channel behavior using a controlled test after approval.
 6. **API resilience** — review rate limiting, request-size handling, readiness behavior, and useful error responses before exposing the API publicly.
-7. **Music removal** — verify no music command registrations, playback handlers, music module, or `play-dl` dependency remain.
+7. **Music playback** — verify all expected music commands and controls, YouTube/Spotify resolution, playlist limits, song status under the voice channel, no vote feature, and restoration of permanent voice presence after playback.
 8. **Data safety** — confirm backup/restore procedures for Sweet Match, Cupid, voice-presence, and `on-king-card-settings.json` before any deployment that changes persistence.
 
 ## 4. CI / static verification
