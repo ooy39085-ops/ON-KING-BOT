@@ -195,6 +195,14 @@ async function callGangSyncFunction(action, payload) {
   return result;
 }
 
+async function getConfiguredGangGuildId(requested, client) {
+  const requestedId = String(requested || "");
+  const configured = requestedId ? null : await callGangSyncFunction("get_gang_default_guild", {});
+  const guildId = requestedId || configured?.guild_id || (client.guilds.cache.size === 1 ? client.guilds.cache.first().id : "");
+  if (!guildId) { const e = new Error("กรุณาเลือกเซิร์ฟเวอร์หลักสำหรับระบบแก๊งค์ใน Bot Dashboard ก่อน"); e.status = 400; throw e; }
+  if (!client.guilds.cache.has(guildId)) { const e = new Error("บอทไม่ได้อยู่ในเซิร์ฟเวอร์ Discord ที่ตั้งเป็นเซิร์ฟเวอร์หลัก"); e.status = 404; throw e; }
+  return guildId;
+}
 function getGuild(client, guildId) {
   if (!guildId) {
     const error = new Error("กรุณาระบุ guildId");
@@ -267,8 +275,8 @@ async function handleRequest(request, response, client) {
       const actor = await getDiscordLinkedUser(request);
       const body = await readJson(request);
       const candidates = actor.guilds.filter(guild => client.guilds.cache.has(guild.id));
-      const guildId = String(body.guildId || (candidates.length === 1 ? candidates[0].id : ""));
-      if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ที่บอท ON KING เข้าร่วมอยู่" }, allowedOrigin);
+      const guildId = await getConfiguredGangGuildId(body.guildId, client);
+      if (!candidates.some(guild => guild.id === guildId)) return sendJson(response, 403, { error: "บัญชี Discord นี้ไม่ได้เป็นสมาชิกของเซิร์ฟเวอร์หลักที่ตั้งค่าไว้" }, allowedOrigin);
       if (!candidates.some(guild => guild.id === guildId)) return sendJson(response, 403, { error: "บัญชี Discord นี้ไม่ได้เป็นสมาชิกของเซิร์ฟเวอร์ที่เลือก" }, allowedOrigin);
       enforceMutationLimit(request, actor.user.id);
       const linked = await callGangSyncFunction("link_discord_account", { guild_id: guildId, discord_user_id: actor.discordMe.id, user_id: actor.user.id });
@@ -280,9 +288,7 @@ async function handleRequest(request, response, client) {
       const actor = await getAuthenticatedUser(request);
       enforceMutationLimit(request, actor.user.id);
       const body = await readJson(request);
-      const requestedGuildId = String(body.guildId || "");
-      const availableGuilds = [...client.guilds.cache.values()];
-      const guildId = requestedGuildId || (availableGuilds.length === 1 ? availableGuilds[0].id : "");
+      const guildId = await getConfiguredGangGuildId(body.guildId, client);
       const gangId = String(body.gangId || "");
       const userId = String(body.userId || "");
       const memberAction = String(body.action || "");
@@ -336,6 +342,19 @@ async function handleRequest(request, response, client) {
       return sendJson(response, 200, { ok: true, guildId, gangId, roleId: role.id, roleName: role.name, created, message: created ? "สร้างยศแก๊งค์และบันทึกการเชื่อมแล้ว" : "อัปเดตยศแก๊งค์และบันทึกการเชื่อมแล้ว" }, allowedOrigin);
     }
 
+    if (request.method === "GET" && requestUrl.pathname === "/api/gangs/default-guild") {
+      const configured = await callGangSyncFunction("get_gang_default_guild", {});
+      const guilds = [...client.guilds.cache.values()].map(guild => ({ id: guild.id, name: guild.name }));
+      return sendJson(response, 200, { ok: true, guildId: configured.guild_id || (guilds.length === 1 ? guilds[0].id : null), guilds }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/gangs/default-guild") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const guild = getGuild(client, guildId);
+      await callGangSyncFunction("set_gang_default_guild", { guild_id: guild.id });
+      return sendJson(response, 200, { ok: true, guildId: guild.id, message: "ตั้งค่าเซิร์ฟเวอร์หลักสำหรับระบบแก๊งค์แล้ว: " + guild.name }, allowedOrigin);
+    }
     if (request.method === "GET" && requestUrl.pathname === "/api/dashboard") {
       const guilds = [...client.guilds.cache.values()];
       const guildList = guilds.map(guild => ({
