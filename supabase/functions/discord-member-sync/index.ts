@@ -173,14 +173,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const dbHeaders: Record<string, string> = {
-    "apikey": serviceKey,
-    "Content-Type": "application/json",
-    "Prefer": "resolution=merge-duplicates,return=minimal",
-  };
-  if (!serviceKey.startsWith("sb_secret_")) {
-    dbHeaders["Authorization"] = `Bearer ${serviceKey}`;
-  }
+  dbHeaders["Prefer"] = "resolution=merge-duplicates,return=minimal";
 
   const response = await fetch(
     `${supabaseUrl}/rest/v1/discord_members?on_conflict=discord_user_id`,
