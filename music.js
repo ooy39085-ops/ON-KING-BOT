@@ -181,6 +181,7 @@ function musicMenuRows() {
       { label: "ปิดเล่นซ้ำ", value: "repeat_off", emoji: "➡️" },
       { label: "บันทึกเพลงโปรด", value: "favorite_save", emoji: "💛" },
       { label: "ดูเพลงโปรด", value: "favorite_list", emoji: "📚" },
+      { label: "เปิดเพลงโปรด", value: "favorite_play", emoji: "▶️" },
       { label: "เพลงยอดนิยม", value: "stats", emoji: "🏆" }
     );
   return [new ActionRowBuilder().addComponents(menu)];
@@ -499,6 +500,26 @@ async function handleInteraction(i, client) {
       const list = favoriteList(i.guildId, i.user.id);
       const description = list.length ? list.slice(0, 20).map((x, n) => (n + 1) + ". **" + x.title + "**").join("\\n") : "ยังไม่มีเพลงโปรดครับ";
       await i.reply({ content: "💛 **เพลงโปรดของคุณ**\\n" + description, ephemeral: true });
+      return true;
+    }
+    if (action === "favorite_play") {
+      const saved = favoriteList(i.guildId, i.user.id);
+      if (!saved.length) return i.reply({ content: "คุณยังไม่มีเพลงโปรดให้เปิดครับ", ephemeral: true });
+      const member = await i.guild.members.fetch(i.user.id).catch(() => null);
+      if (!member?.voice?.channelId || member.voice.channelId !== player?.voiceChannelId) {
+        return i.reply({ content: "กรุณาอยู่ในห้องเสียงเดียวกับบอทก่อนเปิดเพลงโปรดครับ", ephemeral: true });
+      }
+      await i.deferReply({ ephemeral: true });
+      let added = 0;
+      for (const item of saved.slice(0, 30)) {
+        try {
+          const result = await player.search({ query: item.uri || item.title }, i.user);
+          const found = result?.tracks?.[0];
+          if (found) { await player.queue.add(found); added += 1; }
+        } catch (error) { console.warn("ON KING MUSIC favorite load:", error.message); }
+      }
+      if (added && !player.playing) await player.play();
+      await i.editReply(added ? "▶️ เพิ่มเพลงโปรด " + added + " เพลงเข้าคิวแล้วครับ" : "ไม่สามารถโหลดเพลงโปรดได้ครับ");
       return true;
     }
     if (action === "stats") {
