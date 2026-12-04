@@ -59,8 +59,16 @@ function createArthurAI(options = {}) {
   const model = String(options.model || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
   const concurrency = Math.max(1, Math.min(5, Number(options.concurrency || process.env.ARTHUR_MAX_CONCURRENT || 2)));
   const maxQueue = Math.max(10, Number(options.maxQueue || process.env.ARTHUR_MAX_QUEUE || 100));
-  const userDailyLimit = Math.max(1, Number(options.userDailyLimit || process.env.ARTHUR_USER_DAILY_LIMIT || 10));
-  const globalDailyLimit = Math.max(1, Number(options.globalDailyLimit || process.env.ARTHUR_DAILY_LIMIT || 100));
+  const parseDailyLimit = (optionValue, envValue, fallback) => {
+    const raw = optionValue !== undefined && optionValue !== null && optionValue !== ""
+      ? optionValue
+      : (envValue !== undefined && envValue !== null && envValue !== "" ? envValue : fallback);
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : Infinity;
+  };
+  // 0 or unset means no application-level daily limit; provider quotas still apply.
+  const userDailyLimit = parseDailyLimit(options.userDailyLimit, process.env.ARTHUR_USER_DAILY_LIMIT, 0);
+  const globalDailyLimit = parseDailyLimit(options.globalDailyLimit, process.env.ARTHUR_DAILY_LIMIT, 0);
   const cooldownMs = Math.max(1000, Number(options.cooldownMs || process.env.ARTHUR_USER_COOLDOWN_MS || 4000));
   const maxHistory = Math.max(2, Math.min(20, Number(options.maxHistory || process.env.ARTHUR_HISTORY_TURNS || 8)));
   const maxInputChars = Math.max(200, Math.min(4000, Number(options.maxInputChars || process.env.ARTHUR_MAX_INPUT_CHARS || 1600)));
@@ -93,8 +101,8 @@ function createArthurAI(options = {}) {
     const today = new Date().toISOString().slice(0, 10);
     if (daily.date !== today) daily = { date: today, total: 0, users: {} };
     const usedByUser = Number(daily.users[userId] || 0);
-    if (usedByUser >= userDailyLimit) return "user";
-    if (Number(daily.total || 0) >= globalDailyLimit) return "global";
+    if (Number.isFinite(userDailyLimit) && usedByUser >= userDailyLimit) return "user";
+    if (Number.isFinite(globalDailyLimit) && Number(daily.total || 0) >= globalDailyLimit) return "global";
     daily.total = Number(daily.total || 0) + 1;
     daily.users[userId] = usedByUser + 1;
     try { persist(); } catch (error) {
