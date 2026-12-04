@@ -166,6 +166,18 @@ function saveAllCardSettings(settings) {
   fs.writeFileSync(temp, JSON.stringify(settings, null, 2), "utf8");
   fs.renameSync(temp, CARD_SETTINGS_FILE);
 }
+async function callGangSyncFunction(action, payload) {
+  const secret = process.env.DISCORD_SYNC_SECRET || "";
+  if (!secret) { const e = new Error("ยังไม่ได้ตั้งค่า DISCORD_SYNC_SECRET บนเซิร์ฟเวอร์บอท"); e.status = 503; throw e; }
+  const response = await fetch(SUPABASE_URL + "/functions/v1/discord-member-sync", {
+    method: "POST", headers: { "Content-Type": "application/json", "x-onking-sync-secret": secret },
+    body: JSON.stringify(Object.assign({ action }, payload))
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.ok === false) { const e = new Error(result.error || "บันทึกการเชื่อมยศแก๊งค์ไม่สำเร็จ"); e.status = response.status >= 400 && response.status < 500 ? response.status : 502; throw e; }
+  return result;
+}
+
 function getGuild(client, guildId) {
   if (!guildId) {
     const error = new Error("กรุณาระบุ guildId");
@@ -235,6 +247,26 @@ async function handleRequest(request, response, client) {
 
   try {
     const actor = await getAuthenticatedAdmin(request);
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/gangs/role") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const gangId = String(body.gangId || "");
+      const gangName = String(body.gangName || "").trim().slice(0, 100);
+      if (!/^\\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !gangName) return sendJson(response, 400, { error: "ข้อมูลเซิร์ฟเวอร์หรือชื่อแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
+      const guild = getGuild(client, guildId);
+      if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles)) return sendJson(response, 403, { error: "บอทต้องมีสิทธิ์ Manage Roles ก่อนสร้างยศแก๊งค์" }, allowedOrigin);
+      const mapResult = await callGangSyncFunction("get_gang_role_map", { guild_id: guildId });
+      const mapped = mapResult.roles?.[gangId];
+      let role = mapped?.role_id ? await guild.roles.fetch(String(mapped.role_id)).catch(() => null) : null;
+      let created = false;
+      if (role) { if (role.name !== gangName) role = await role.setName(gangName, "อัปเดตชื่อยศแก๊งค์จากเว็บไซต์ ON KING"); }
+      else { role = await guild.roles.create({ name: gangName, color: 0xC9A34A, hoist: true, mentionable: false, reason: "สร้างยศแก๊งค์จากเว็บไซต์ ON KING" }); created = true; }
+      try { await callGangSyncFunction("set_gang_role", { guild_id: guildId, gang_id: gangId, role_id: role.id, role_name: gangName }); }
+      catch (error) { if (created) await role.delete("ย้อนกลับเพราะบันทึกแผนผังยศแก๊งค์ไม่สำเร็จ").catch(() => {}); throw error; }
+      return sendJson(response, 200, { ok: true, guildId, gangId, roleId: role.id, roleName: role.name, created, message: created ? "สร้างยศแก๊งค์และบันทึกการเชื่อมแล้ว" : "อัปเดตยศแก๊งค์และบันทึกการเชื่อมแล้ว" }, allowedOrigin);
+    }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/dashboard") {
       const guilds = [...client.guilds.cache.values()];
