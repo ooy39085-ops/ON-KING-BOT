@@ -68,7 +68,7 @@ function enforceMutationLimit(request, userId) {
 
 async function getAuthenticatedUser(request) {
   if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
-  const match = String(request.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+  const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) { const e = new Error("กรุณาเข้าสู่ระบบก่อนใช้งาน"); e.status = 401; throw e; }
   const token = match[1];
   const response = await fetch(SUPABASE_URL + "/auth/v1/user", { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } });
@@ -139,7 +139,7 @@ async function getAuthenticatedAdmin(request) {
 
 async function getDiscordLinkedUser(request) {
   if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
-  const match = String(request.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+  const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) { const e = new Error("กรุณาเข้าสู่ระบบเว็บไซต์ก่อน"); e.status = 401; throw e; }
   const accessToken = match[1];
   const userResponse = await fetch(SUPABASE_URL + "/auth/v1/user", { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + accessToken } });
@@ -274,7 +274,7 @@ async function handleRequest(request, response, client) {
       const userId = String(body.userId || "");
       const memberAction = String(body.action || "");
       if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ใน Dashboard ก่อน (บอทอยู่หลายเซิร์ฟเวอร์)" }, allowedOrigin);
-      if (!/^\\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId) || !["add", "remove"].includes(memberAction)) return sendJson(response, 400, { error: "ข้อมูลการซิงก์สมาชิกแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
+      if (!/^\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId) || !["add", "remove"].includes(memberAction)) return sendJson(response, 400, { error: "ข้อมูลการซิงก์สมาชิกแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
       const roleRows = await getUserRows("user_roles?user_id=eq." + actor.user.id + "&select=role", actor.token);
       const isAdmin = roleRows.some(row => ["owner", "admin"].includes(String(row.role || "").toLowerCase()));
       if (!isAdmin) {
