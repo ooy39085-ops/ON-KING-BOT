@@ -50,7 +50,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (body?.action === "get_gang_role_map") {
-    if (typeof body.guild_id !== "string" || !/^\\d{15,22}$/.test(body.guild_id)) return json({ error: "Valid guild_id is required" }, 400);
+    if (typeof body.guild_id !== "string" || !/^\d{15,22}$/.test(body.guild_id)) return json({ error: "Valid guild_id is required" }, 400);
     const headers: Record<string, string> = { apikey: serviceKey };
     if (!serviceKey.startsWith("sb_secret_")) headers["Authorization"] = "Bearer " + serviceKey;
     const read = await fetch(supabaseUrl + "/rest/v1/site_settings?key=eq.discord_gang_role_map&select=value", { headers });
@@ -62,7 +62,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (body?.action === "set_gang_role") {
-    if (typeof body.guild_id !== "string" || !/^\\d{15,22}$/.test(body.guild_id) || typeof body.gang_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.gang_id) || typeof body.role_id !== "string" || !/^\\d{15,22}$/.test(body.role_id) || typeof body.role_name !== "string" || !body.role_name.trim()) return json({ error: "Invalid gang role mapping" }, 400);
+    if (typeof body.guild_id !== "string" || !/^\d{15,22}$/.test(body.guild_id) || typeof body.gang_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.gang_id) || typeof body.role_id !== "string" || !/^\d{15,22}$/.test(body.role_id) || typeof body.role_name !== "string" || !body.role_name.trim()) return json({ error: "Invalid gang role mapping" }, 400);
     const headers: Record<string, string> = { apikey: serviceKey };
     if (!serviceKey.startsWith("sb_secret_")) headers["Authorization"] = "Bearer " + serviceKey;
     const read = await fetch(supabaseUrl + "/rest/v1/site_settings?key=eq.discord_gang_role_map&select=value", { headers });
