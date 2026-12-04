@@ -21,6 +21,7 @@ const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-pres
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const music = require("./music");
+const { createArthurAI } = require("./arthur-ai");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -43,8 +44,9 @@ if (fs.existsSync(CONFIG_PATH)) {
 
 if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Hostrix");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
+const arthurAI = createArthurAI();
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
@@ -468,6 +470,12 @@ async function beginSearch(interaction, selection) {
 
 const commands = [
   new SlashCommandBuilder()
+    .setName("set-airoom")
+    .setDescription("ตั้งค่าห้องแชท ARTHUR AI")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addChannelOption(option => option.setName("channel").setDescription("เลือกห้องแชท AI").addChannelTypes(ChannelType.GuildText).setRequired(true))
+    .toJSON(),
+  new SlashCommandBuilder()
     .setName("ping")
     .setDescription("ตรวจสอบว่า ON KING BOT ทำงานปกติหรือไม่")
     .toJSON(),
@@ -716,6 +724,21 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (await cupid.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
+      if (interaction.commandName === "set-airoom") {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+          await interaction.reply({ content: "คำสั่งนี้สำหรับแอดมินที่มีสิทธิ์ Manage Server เท่านั้นครับ", ephemeral: true });
+          return;
+        }
+        const selectedChannel = interaction.options.getChannel("channel", true);
+        try {
+          arthurAI.setChannel(selectedChannel.id);
+          await interaction.reply({ content: `ตั้งค่าห้อง ARTHUR AI สำเร็จแล้วครับ 👑\\nอาเธอร์จะตอบข้อความในห้อง ${selectedChannel} เท่านั้น`, ephemeral: true });
+        } catch (error) {
+          console.error("ตั้งค่าห้อง ARTHUR ไม่สำเร็จ:", error);
+          await interaction.reply({ content: "บันทึกห้อง ARTHUR ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์เขียนไฟล์ของโฮสต์ครับ", ephemeral: true });
+        }
+        return;
+      }
       if (interaction.commandName === "ping") {
         const latency = Math.round(client.ws.ping);
         await interaction.reply(
@@ -961,6 +984,14 @@ client.on(Events.ChannelDelete, (channel) => {
     const match = activeMatches.get(channel.id);
     activeMatches.delete(channel.id);
     for (const userId of match.userIds) activeUsers.delete(userId);
+  }
+});
+
+client.on(Events.MessageCreate, async (message) => {
+  try {
+    await arthurAI.handleMessage(message);
+  } catch (error) {
+    console.error("ARTHUR message handler error:", error);
   }
 });
 
