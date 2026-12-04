@@ -72,7 +72,69 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true, guild_id: body.guild_id, gang_id: body.gang_id, role_id: body.role_id });
   }
 
-  if (!body || typeof body.guild_id !== "string" || !Array.isArray(body.members)) {
+  const dbHeaders: Record<string, string> = { apikey: serviceKey, "Content-Type": "application/json" };
+  if (!serviceKey.startsWith("sb_secret_")) dbHeaders["Authorization"] = "Bearer " + serviceKey;
+
+  if (body?.action === "link_discord_account") {
+    if (typeof body.guild_id !== "string" || !/^\d{15,22}$/.test(body.guild_id) || typeof body.discord_user_id !== "string" || !/^\d{15,22}$/.test(body.discord_user_id) || typeof body.user_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.user_id)) return json({ error: "Invalid account link payload" }, 400);
+    const url = supabaseUrl + "/rest/v1/discord_members?discord_user_id=eq." + body.discord_user_id + "&guild_id=eq." + body.guild_id;
+    const update = await fetch(url, { method: "PATCH", headers: { ...dbHeaders, Prefer: "return=representation" }, body: JSON.stringify({ linked_user_id: body.user_id, last_synced_at: new Date().toISOString() }) });
+    if (!update.ok) return json({ error: "Could not link Discord account" }, 502);
+    const rows = await update.json();
+    if (!Array.isArray(rows) || !rows.length) return json({ error: "Discord member snapshot not found; sync the server members first" }, 404);
+    return json({ ok: true, linked: true, guild_id: body.guild_id, discord_user_id: body.discord_user_id });
+  }
+
+  if (body?.action === "resolve_gang_member") {
+    if (typeof body.guild_id !== "string" || !/^\d{15,22}$/.test(body.guild_id) || typeof body.gang_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.gang_id) || typeof body.user_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.user_id) || !["add", "remove"].includes(body.member_action)) return json({ error: "Invalid gang member lookup" }, 400);
+    const memberUrl = supabaseUrl + "/rest/v1/gang_members?gang_id=eq." + body.gang_id + "&user_id=eq." + body.user_id + "&select=gang_role";
+    const memberResponse = await fetch(memberUrl, { headers: dbHeaders });
+    if (!memberResponse.ok) return json({ error: "Could not verify website gang membership" }, 502);
+    const memberships = await memberResponse.json();
+    if (body.member_action === "add" && (!Array.isArray(memberships) || !memberships.length)) return json({ error: "Website membership must be saved before Discord role sync" }, 409);
+    if (body.member_action === "remove" && Array.isArray(memberships) && memberships.length) return json({ error: "Website membership has not been removed yet" }, 409);
+    const discordUrl = supabaseUrl + "/rest/v1/discord_members?guild_id=eq." + body.guild_id + "&linked_user_id=eq." + body.user_id + "&is_in_guild=eq.true&select=discord_user_id";
+    const discordResponse = await fetch(discordUrl, { headers: dbHeaders });
+    if (!discordResponse.ok) return json({ error: "Could not resolve linked Discord member" }, 502);
+    const linked = await discordResponse.json();
+    if (!Array.isArray(linked) || !linked.length) return json({ error: "This member has not linked their Discord account to this server" }, 404);
+    return json({ ok: true, discord_user_id: linked[0].discord_user_id, member_action: body.member_action });
+  }
+
+  if (body?.action === "sync_gang_member") {
+    if (typeof body.guild_id !== "string" || !/^\d{15,22}$/.test(body.guild_id) || typeof body.discord_user_id !== "string" || !/^\d{15,22}$/.test(body.discord_user_id) || !Array.isArray(body.role_ids)) return json({ error: "Invalid Discord gang sync payload" }, 400);
+    const prefix = "discord_gang_role:" + body.guild_id + ":";
+    const mapResponse = await fetch(supabaseUrl + "/rest/v1/site_settings?key=like." + encodeURIComponent(prefix) + "*&select=key,value", { headers: dbHeaders });
+    if (!mapResponse.ok) return json({ error: "Could not load Discord gang role mappings" }, 502);
+    const mapRows = await mapResponse.json();
+    const linkedResponse = await fetch(supabaseUrl + "/rest/v1/discord_members?guild_id=eq." + body.guild_id + "&discord_user_id=eq." + body.discord_user_id + "&select=linked_user_id", { headers: dbHeaders });
+    if (!linkedResponse.ok) return json({ error: "Could not resolve Discord account link" }, 502);
+    const linkedRows = await linkedResponse.json();
+    const userId = linkedRows?.[0]?.linked_user_id;
+    if (!userId) return json({ ok: true, skipped: true, reason: "account_not_linked" });
+    const roleIds = new Set(body.role_ids.filter((v: unknown) => typeof v === "string"));
+    const changes: Array<{ gang_id: string; action: string }> = [];
+    for (const row of mapRows) {
+      if (typeof row.key !== "string" || !row.key.startsWith(prefix) || !row.value?.role_id) continue;
+      const gangId = row.key.slice(prefix.length);
+      const hasRole = roleIds.has(String(row.value.role_id));
+      const memberUrl = supabaseUrl + "/rest/v1/gang_members?gang_id=eq." + gangId + "&user_id=eq." + userId + "&select=id,gang_role";
+      const currentResponse = await fetch(memberUrl, { headers: dbHeaders });
+      if (!currentResponse.ok) continue;
+      const currentRows = await currentResponse.json();
+      const current = Array.isArray(currentRows) ? currentRows[0] : null;
+      if (hasRole && !current) {
+        const add = await fetch(supabaseUrl + "/rest/v1/gang_members", { method: "POST", headers: { ...dbHeaders, Prefer: "return=minimal" }, body: JSON.stringify({ gang_id: gangId, user_id: userId, gang_role: "member" }) });
+        if (add.ok) changes.push({ gang_id: gangId, action: "added" });
+      } else if (!hasRole && current?.gang_role === "member") {
+        const remove = await fetch(supabaseUrl + "/rest/v1/gang_members?id=eq." + current.id, { method: "DELETE", headers: dbHeaders });
+        if (remove.ok) changes.push({ gang_id: gangId, action: "removed" });
+      }
+    }
+    return json({ ok: true, linked_user_id: userId, changes });
+  }
+
+    if (!body || typeof body.guild_id !== "string" || !Array.isArray(body.members)) {
     return json({ error: "guild_id and members[] are required" }, 400);
   }
   if (body.members.length < 1 || body.members.length > 500) {
