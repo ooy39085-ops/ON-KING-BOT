@@ -1,9 +1,32 @@
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require("discord.js");
 const { LavalinkManager } = require("lavalink-client");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const DATA_FILE = path.join(__dirname, "onking-music-data.json");
+let musicData = { favorites: {}, stats: {} };
+try {
+  if (fs.existsSync(DATA_FILE)) musicData = { ...musicData, ...JSON.parse(fs.readFileSync(DATA_FILE, "utf8")) };
+} catch (error) { console.error("ON KING MUSIC data load:", error.message); }
+function saveMusicData() {
+  try { fs.writeFileSync(DATA_FILE, JSON.stringify(musicData, null, 2)); }
+  catch (error) { console.error("ON KING MUSIC data save:", error.message); }
+}
+function formatTime(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "LIVE";
+  const n = Math.floor(ms / 1000);
+  return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+}
+function favoriteList(guildId, userId) {
+  musicData.favorites[guildId] ||= {};
+  musicData.favorites[guildId][userId] ||= [];
+  return musicData.favorites[guildId][userId];
+}
 
 const queues = new Map();
 const textChannels = new Map();
 const controlMessages = new Map();
+const progressTimers = new Map();
 let manager = null;
 let initialized = false;
 let initPromise = null;
@@ -15,7 +38,8 @@ const commands = [
   new SlashCommandBuilder().setName("skip").setDescription("ข้ามเพลง"),
   new SlashCommandBuilder().setName("queue").setDescription("ดูคิวเพลง"),
   new SlashCommandBuilder().setName("volume").setDescription("ปรับเสียง").addIntegerOption(o => o.setName("level").setDescription("ระดับเสียง 0 ถึง 100").setMinValue(0).setMaxValue(100).setRequired(true)),
-  new SlashCommandBuilder().setName("stopmusic").setDescription("หยุดเพลงและกลับห้องเสียงประจำ")
+  new SlashCommandBuilder().setName("stopmusic").setDescription("หยุดเพลงและกลับห้องเสียงประจำ"),
+  new SlashCommandBuilder().setName("music").setDescription("เปิดเมนู ON KING MUSIC")
 ].map(x => x.toJSON());
 
 function nodeConfig() {
@@ -70,8 +94,18 @@ async function initialize(client) {
     manager.on("nodeConnect", node => console.log("ON KING MUSIC: Lavalink connected:", node.id));
     manager.on("nodeError", (node, error) => console.error("ON KING MUSIC Lavalink node error:", node.id, error));
     manager.on("trackStart", async (player, track) => {
-      await setVoiceChannelSongStatus(client, player.voiceChannelId, track?.info?.title);
+      const info = track?.info || {};
+      const key = info.uri || info.identifier || info.title || "unknown";
+      musicData.stats[player.guildId] ||= {};
+      const item = musicData.stats[player.guildId][key] || { title: info.title || "ไม่ทราบชื่อเพลง", plays: 0 };
+      item.title = info.title || item.title;
+      item.plays += 1;
+      item.lastPlayedAt = new Date().toISOString();
+      musicData.stats[player.guildId][key] = item;
+      saveMusicData();
+      await setVoiceChannelSongStatus(client, player.voiceChannelId, info.title);
       await publishNowPlaying(player, track);
+      startProgressUpdates(player);
     });
     manager.on("trackError", (player, track, payload) => {
       console.error("ON KING MUSIC track error:", payload?.exception || payload);
@@ -125,6 +159,44 @@ async function setVoiceChannelSongStatus(client, channelId, title) {
   }
 }
 
+function startProgressUpdates(player) {
+  const guildId = player.guildId;
+  if (progressTimers.has(guildId)) clearInterval(progressTimers.get(guildId));
+  const timer = setInterval(async () => {
+    const current = manager?.getPlayer(guildId);
+    const message = controlMessages.get(guildId);
+    if (!current || !message || !current.queue?.current) return;
+    await message.edit({ embeds: [nowPlayingEmbed(current.queue.current, getState(guildId), current.position || 0)] }).catch(() => {});
+  }, 15000);
+  progressTimers.set(guildId, timer);
+}
+
+function musicMenuRows() {
+  const menu = new StringSelectMenuBuilder().setCustomId("okm:menu").setPlaceholder("เลือกเมนูเพลง")
+    .addOptions(
+      { label: "ดูเนื้อเพลง", value: "lyrics", emoji: "🎤" },
+      { label: "สุ่มคิวเพลง", value: "shuffle", emoji: "🔀" },
+      { label: "เล่นซ้ำเพลงนี้", value: "repeat_track", emoji: "🔂" },
+      { label: "เล่นซ้ำทั้งคิว", value: "repeat_queue", emoji: "🔁" },
+      { label: "ปิดเล่นซ้ำ", value: "repeat_off", emoji: "➡️" },
+      { label: "บันทึกเพลงโปรด", value: "favorite_save", emoji: "💛" },
+      { label: "ดูเพลงโปรด", value: "favorite_list", emoji: "📚" },
+      { label: "เพลงยอดนิยม", value: "stats", emoji: "🏆" }
+    );
+  return [new ActionRowBuilder().addComponents(menu)];
+}
+
+async function lookupLyrics(track) {
+  const info = track?.info || {};
+  const title = String(info.title || "").replace(/\\s*\\([^)]*\\)/g, "").trim();
+  const artist = String(info.author || "").split(/[,-]/)[0].trim();
+  const params = new URLSearchParams({ track_name: title, artist_name: artist });
+  const response = await fetch("https://lrclib.net/api/search?" + params, { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error("บริการเนื้อเพลงไม่พร้อมใช้งาน");
+  const results = await response.json();
+  return Array.isArray(results) ? results.find(x => x.plainLyrics || x.syncedLyrics) || null : null;
+}
+
 async function publishNowPlaying(player, track) {
   const channel = textChannels.get(player.guildId);
   if (!channel) return;
@@ -161,14 +233,18 @@ function queueEmbed(player) {
       + (upcoming.length > 15 ? "\nและอีก " + (upcoming.length - 15) + " เพลง" : ""));
 }
 
-function nowPlayingEmbed(track, state) {
+function nowPlayingEmbed(track, state, position = 0) {
   const info = track?.info || {};
+  const duration = Number(info.duration || 0);
+  const progress = duration > 0 ? Math.max(0, Math.min(12, Math.round((position / duration) * 12))) : 0;
+  const bar = duration > 0 ? "▬".repeat(progress) + "🔘" + "▬".repeat(12 - progress) : "🔴 LIVE";
   return new EmbedBuilder()
     .setColor(0xD4AF37)
     .setTitle("👑 ON KING MUSIC • NOW PLAYING")
     .setDescription("**[" + (info.title || "ไม่ทราบชื่อเพลง") + "](" + (info.uri || "https://discord.com") + ")**\nศิลปิน: " + (info.author || "ไม่ระบุ"))
     .setThumbnail(info.artworkUrl || null)
     .addFields(
+      { name: "ความคืบหน้า", value: bar + "\\n" + formatTime(position) + " / " + formatTime(duration), inline: false },
       { name: "เสียง", value: (state?.volume ?? 70) + "%", inline: true },
       { name: "แหล่งเพลง", value: info.sourceName || "ไม่ระบุ", inline: true }
     )
@@ -290,6 +366,10 @@ async function loadTracks(player, query, requester) {
 }
 
 async function finish(guildId, client, sendNotice = true) {
+  if (progressTimers.has(guildId)) {
+    clearInterval(progressTimers.get(guildId));
+    progressTimers.delete(guildId);
+  }
   await closeControlMessage(guildId, "⏹️ หยุดเพลงแล้วครับ ON KING กลับห้องเสียงประจำให้แล้ว 👑");
   const player = manager?.getPlayer(guildId);
   if (player) {
@@ -307,6 +387,11 @@ async function handleCommand(i, client) {
   const guild = i.guild;
   if (!guild) { await i.reply({ content: "ใช้ระบบเพลงในเซิร์ฟเวอร์เท่านั้นครับ", ephemeral: true }); return true; }
   const name = i.commandName;
+
+  if (name === "music") {
+    await i.reply({ content: "👑 **ON KING MUSIC • เมนูพิเศษ**\\nเลือกเมนูที่ต้องการได้เลยครับ", components: musicMenuRows(), ephemeral: true });
+    return true;
+  }
 
   if (name === "play") {
     const member = await guild.members.fetch(i.user.id).catch(() => null);
@@ -406,6 +491,66 @@ async function handleCommand(i, client) {
 
 async function handleInteraction(i, client) {
   if (i.isChatInputCommand() && commands.some(c => c.name === i.commandName)) return handleCommand(i, client);
+  if (i.isStringSelectMenu() && i.customId === "okm:menu") {
+    const action = i.values[0];
+    const player = manager?.getPlayer(i.guildId);
+    const track = player?.queue?.current;
+    if (action === "favorite_list") {
+      const list = favoriteList(i.guildId, i.user.id);
+      const description = list.length ? list.slice(0, 20).map((x, n) => (n + 1) + ". **" + x.title + "**").join("\\n") : "ยังไม่มีเพลงโปรดครับ";
+      await i.reply({ content: "💛 **เพลงโปรดของคุณ**\\n" + description, ephemeral: true });
+      return true;
+    }
+    if (action === "stats") {
+      const list = Object.values(musicData.stats[i.guildId] || {}).sort((a, b) => b.plays - a.plays).slice(0, 10);
+      const description = list.length ? list.map((x, n) => (n + 1) + ". **" + x.title + "** — " + x.plays + " ครั้ง").join("\\n") : "ยังไม่มีสถิติครับ";
+      await i.reply({ content: "🏆 **เพลงยอดนิยมของเซิร์ฟเวอร์**\\n" + description, ephemeral: true });
+      return true;
+    }
+    if (!player || !track) {
+      await i.reply({ content: "ตอนนี้ไม่มีเพลงกำลังเล่นครับ", ephemeral: true });
+      return true;
+    }
+    const member = await i.guild.members.fetch(i.user.id).catch(() => null);
+    if (!member?.voice?.channelId || member.voice.channelId !== player.voiceChannelId) {
+      await i.reply({ content: "กรุณาอยู่ในห้องเสียงเดียวกับบอทก่อนใช้เมนูนี้ครับ", ephemeral: true });
+      return true;
+    }
+    if (action === "lyrics") {
+      await i.deferReply({ ephemeral: true });
+      try {
+        const lyric = await lookupLyrics(track);
+        if (!lyric) return i.editReply("ไม่พบเนื้อเพลงนี้ครับ");
+        const body = String(lyric.plainLyrics || lyric.syncedLyrics).slice(0, 3800);
+        await i.editReply("🎤 **" + (lyric.trackName || track.info.title) + " — " + (lyric.artistName || track.info.author || "") + "**\\n" + body);
+      } catch (error) { await i.editReply("ค้นหาเนื้อเพลงไม่สำเร็จ: " + error.message); }
+      return true;
+    }
+    if (action === "shuffle") {
+      if (typeof player.queue.shuffle !== "function") return i.reply({ content: "ระบบคิวเพลงนี้ยังไม่รองรับการสุ่มครับ", ephemeral: true });
+      await player.queue.shuffle();
+      await i.reply({ content: "🔀 สุ่มลำดับเพลงในคิวแล้วครับ", ephemeral: true });
+      return true;
+    }
+    if (action.startsWith("repeat_")) {
+      const mode = action === "repeat_track" ? "track" : action === "repeat_queue" ? "queue" : "off";
+      if (typeof player.setRepeatMode !== "function") return i.reply({ content: "ระบบเล่นซ้ำยังไม่รองรับในเวอร์ชัน Lavalink นี้ครับ", ephemeral: true });
+      await player.setRepeatMode(mode);
+      await i.reply({ content: "ตั้งค่าเล่นซ้ำเป็น **" + (mode === "track" ? "เพลงนี้" : mode === "queue" ? "ทั้งคิว" : "ปิด") + "** แล้วครับ", ephemeral: true });
+      return true;
+    }
+    if (action === "favorite_save") {
+      const list = favoriteList(i.guildId, i.user.id);
+      const info = track.info || {};
+      const key = info.uri || info.identifier || info.title;
+      if (!list.some(x => x.key === key)) {
+        list.push({ key, title: info.title || "ไม่ทราบชื่อเพลง", uri: info.uri || null });
+        saveMusicData();
+      }
+      await i.reply({ content: "💛 บันทึกเพลงนี้ไว้ในเพลงโปรดแล้วครับ", ephemeral: true });
+      return true;
+    }
+  }
   if (!i.isButton() || !i.customId.startsWith("okm:")) return false;
   const player = manager?.getPlayer(i.guildId);
   if (!player) { await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true }); return true; }
