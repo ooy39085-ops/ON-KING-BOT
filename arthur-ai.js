@@ -59,13 +59,6 @@ function createArthurAI(options = {}) {
   const model = String(options.model || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
   const concurrency = Math.max(1, Math.min(5, Number(options.concurrency || process.env.ARTHUR_MAX_CONCURRENT || 2)));
   const maxQueue = Math.max(10, Number(options.maxQueue || process.env.ARTHUR_MAX_QUEUE || 100));
-  const parseDailyLimit = (optionValue, envValue, fallback) => {
-    const raw = optionValue !== undefined && optionValue !== null && optionValue !== ""
-      ? optionValue
-      : (envValue !== undefined && envValue !== null && envValue !== "" ? envValue : fallback);
-    const value = Number(raw);
-    return Number.isFinite(value) && value > 0 ? value : Infinity;
-  };
   // 0 or unset means no application-level daily limit; provider quotas still apply.
   // ON KING policy: no per-member daily cap; the whole server shares 100 AI requests per Thailand calendar day.
   const userDailyLimit = Infinity;
