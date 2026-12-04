@@ -277,7 +277,6 @@ async function handleRequest(request, response, client) {
       const candidates = actor.guilds.filter(guild => client.guilds.cache.has(guild.id));
       const guildId = await getConfiguredGangGuildId(body.guildId, client);
       if (!candidates.some(guild => guild.id === guildId)) return sendJson(response, 403, { error: "บัญชี Discord นี้ไม่ได้เป็นสมาชิกของเซิร์ฟเวอร์หลักที่ตั้งค่าไว้" }, allowedOrigin);
-      if (!candidates.some(guild => guild.id === guildId)) return sendJson(response, 403, { error: "บัญชี Discord นี้ไม่ได้เป็นสมาชิกของเซิร์ฟเวอร์ที่เลือก" }, allowedOrigin);
       enforceMutationLimit(request, actor.user.id);
       const linked = await callGangSyncFunction("link_discord_account", { guild_id: guildId, discord_user_id: actor.discordMe.id, user_id: actor.user.id });
       return sendJson(response, 200, { ok: true, guildId, discordUserId: actor.discordMe.id, message: "เชื่อมบัญชี Discord กับสมาชิก ON KING ในเซิร์ฟเวอร์เรียบร้อยแล้ว" }, allowedOrigin);
@@ -321,13 +320,10 @@ async function handleRequest(request, response, client) {
     if (request.method === "POST" && requestUrl.pathname === "/api/gangs/role") {
       enforceMutationLimit(request, actor.user.id);
       const body = await readJson(request);
-      const requestedGuildId = String(body.guildId || "");
-      const availableGuilds = [...client.guilds.cache.values()];
-      const guildId = requestedGuildId || (availableGuilds.length === 1 ? availableGuilds[0].id : "");
+      const guildId = await getConfiguredGangGuildId(body.guildId, client);
       const gangId = String(body.gangId || "");
       const gangName = String(body.gangName || "").trim().slice(0, 100);
-      if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ใน Dashboard ก่อน (บอทอยู่หลายเซิร์ฟเวอร์)" }, allowedOrigin);
-      if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ใน Dashboard ก่อน (บอทอยู่หลายเซิร์ฟเวอร์)" }, allowedOrigin);
+      if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ใน Dashboard ก่อน" }, allowedOrigin);
       if (!/^\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !gangName) return sendJson(response, 400, { error: "ข้อมูลเซิร์ฟเวอร์หรือชื่อแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
       const guild = getGuild(client, guildId);
       if (!guild.members.me?.permissions.has("ManageRoles")) return sendJson(response, 403, { error: "บอทต้องมีสิทธิ์ Manage Roles ก่อนสร้างยศแก๊งค์" }, allowedOrigin);
