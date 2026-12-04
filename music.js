@@ -70,6 +70,7 @@ async function initialize(client) {
     manager.on("nodeConnect", node => console.log("ON KING MUSIC: Lavalink connected:", node.id));
     manager.on("nodeError", (node, error) => console.error("ON KING MUSIC Lavalink node error:", node.id, error));
     manager.on("trackStart", async (player, track) => {
+      await setVoiceChannelSongStatus(client, player.voiceChannelId, track?.info?.title);
       await publishNowPlaying(player, track);
     });
     manager.on("trackError", (player, track, payload) => {
@@ -110,6 +111,18 @@ function controlButtons(player, state) {
       new ButtonBuilder().setCustomId("okm:stop").setEmoji("⏹️").setLabel("หยุดเพลง").setStyle(ButtonStyle.Danger)
     )
   ];
+}
+
+async function setVoiceChannelSongStatus(client, channelId, title) {
+  if (!channelId) return;
+  const status = title ? ("🎵 " + String(title)).slice(0, 500) : null;
+  try {
+    await client.rest.put(`/channels/${channelId}/voice-status`, {
+      body: { status }
+    });
+  } catch (error) {
+    console.warn("ON KING MUSIC: ตั้ง Voice Channel Status ไม่สำเร็จ:", error?.message || error);
+  }
 }
 
 async function publishNowPlaying(player, track) {
@@ -280,6 +293,7 @@ async function finish(guildId, client, sendNotice = true) {
   await closeControlMessage(guildId, "⏹️ หยุดเพลงแล้วครับ ON KING กลับห้องเสียงประจำให้แล้ว 👑");
   const player = manager?.getPlayer(guildId);
   if (player) {
+    await setVoiceChannelSongStatus(client, player.voiceChannelId, null);
     await player.destroy().catch(error => console.error("ON KING MUSIC destroy player:", error));
     manager.deletePlayer(guildId);
   }
