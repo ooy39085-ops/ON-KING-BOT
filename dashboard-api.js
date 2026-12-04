@@ -256,8 +256,8 @@ async function handleRequest(request, response, client) {
       const guildId = requestedGuildId || (availableGuilds.length === 1 ? availableGuilds[0].id : "");
       const gangId = String(body.gangId || "");
       const gangName = String(body.gangName || "").trim().slice(0, 100);
-      if (!/^\\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !gangName) return sendJson(response, 400, { error: "ข้อมูลเซิร์ฟเวอร์หรือชื่อแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
       if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ใน Dashboard ก่อน (บอทอยู่หลายเซิร์ฟเวอร์)" }, allowedOrigin);
+      if (!/^\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !gangName) return sendJson(response, 400, { error: "ข้อมูลเซิร์ฟเวอร์หรือชื่อแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
       const guild = getGuild(client, guildId);
       if (!guild.members.me?.permissions.has("ManageRoles")) return sendJson(response, 403, { error: "บอทต้องมีสิทธิ์ Manage Roles ก่อนสร้างยศแก๊งค์" }, allowedOrigin);
       const mapResult = await callGangSyncFunction("get_gang_role_map", { guild_id: guildId });
