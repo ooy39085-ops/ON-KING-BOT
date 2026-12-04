@@ -66,6 +66,23 @@ function enforceMutationLimit(request, userId) {
   }
 }
 
+async function getAuthenticatedUser(request) {
+  if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
+  const match = String(request.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+  if (!match) { const e = new Error("กรุณาเข้าสู่ระบบก่อนใช้งาน"); e.status = 401; throw e; }
+  const token = match[1];
+  const response = await fetch(SUPABASE_URL + "/auth/v1/user", { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } });
+  if (!response.ok) { const e = new Error("เซสชันหมดอายุหรือไม่ถูกต้อง"); e.status = 401; throw e; }
+  const user = await response.json();
+  if (!user?.id) { const e = new Error("ไม่สามารถตรวจสอบบัญชีผู้ใช้ได้"); e.status = 401; throw e; }
+  return { user, token };
+}
+
+async function getUserRows(pathname, token) {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/" + pathname, { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } });
+  if (!response.ok) { const e = new Error("ตรวจสอบสิทธิ์จัดการสมาชิกแก๊งค์ไม่สำเร็จ"); e.status = 403; throw e; }
+  return response.json();
+}
 async function getAuthenticatedAdmin(request) {
   if (!SUPABASE_KEY) {
     const error = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix");
@@ -245,6 +262,40 @@ async function handleRequest(request, response, client) {
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
   }
 
+  if (request.method === "POST" && requestUrl.pathname === "/api/gangs/member-role") {
+    try {
+      const actor = await getAuthenticatedUser(request);
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const requestedGuildId = String(body.guildId || "");
+      const availableGuilds = [...client.guilds.cache.values()];
+      const guildId = requestedGuildId || (availableGuilds.length === 1 ? availableGuilds[0].id : "");
+      const gangId = String(body.gangId || "");
+      const userId = String(body.userId || "");
+      const memberAction = String(body.action || "");
+      if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ใน Dashboard ก่อน (บอทอยู่หลายเซิร์ฟเวอร์)" }, allowedOrigin);
+      if (!/^\\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId) || !["add", "remove"].includes(memberAction)) return sendJson(response, 400, { error: "ข้อมูลการซิงก์สมาชิกแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
+      const roleRows = await getUserRows("user_roles?user_id=eq." + actor.user.id + "&select=role", actor.token);
+      const isAdmin = roleRows.some(row => ["owner", "admin"].includes(String(row.role || "").toLowerCase()));
+      if (!isAdmin) {
+        const managerRows = await getUserRows("gang_members?gang_id=eq." + gangId + "&user_id=eq." + actor.user.id + "&select=gang_role", actor.token);
+        if (!managerRows.some(row => ["leader", "deputy"].includes(String(row.gang_role || "").toLowerCase()))) return sendJson(response, 403, { error: "เฉพาะ Owner/Admin หรือหัวหน้า/รองหัวหน้าแก๊งค์นี้เท่านั้น" }, allowedOrigin);
+      }
+      const resolved = await callGangSyncFunction("resolve_gang_member", { guild_id: guildId, gang_id: gangId, user_id: userId, member_action: memberAction });
+      const map = await callGangSyncFunction("get_gang_role_map", { guild_id: guildId });
+      const mapping = map.roles?.[gangId];
+      if (!mapping?.role_id) return sendJson(response, 409, { error: "ยังไม่มีการเชื่อมยศ Discord ของแก๊งค์นี้ กรุณาให้ Owner สร้างยศจากหน้า Admin ก่อน" }, allowedOrigin);
+      const guild = getGuild(client, guildId);
+      if (!guild.members.me?.permissions.has("ManageRoles")) return sendJson(response, 403, { error: "บอทต้องมีสิทธิ์ Manage Roles ก่อน" }, allowedOrigin);
+      const role = await guild.roles.fetch(String(mapping.role_id)).catch(() => null);
+      if (!role || !role.editable) return sendJson(response, 409, { error: "ยศแก๊งค์หายไปหรืออยู่สูงกว่ายศบอท กรุณาปรับลำดับยศบอท" }, allowedOrigin);
+      const member = await guild.members.fetch(String(resolved.discord_user_id)).catch(() => null);
+      if (!member) return sendJson(response, 404, { error: "ไม่พบสมาชิก Discord ที่เชื่อมบัญชีกับเว็บไซต์นี้" }, allowedOrigin);
+      if (memberAction === "add") await member.roles.add(role, "ซิงก์สมาชิกแก๊งค์จากเว็บไซต์ ON KING");
+      else await member.roles.remove(role, "ซิงก์การนำสมาชิกออกจากแก๊งค์บนเว็บไซต์ ON KING");
+      return sendJson(response, 200, { ok: true, action: memberAction, guildId, gangId, userId, discordUserId: resolved.discord_user_id, roleId: role.id, roleName: role.name, message: memberAction === "add" ? "เพิ่มยศแก๊งค์ให้สมาชิกใน Discord แล้ว" : "นำยศแก๊งค์ออกจากสมาชิกใน Discord แล้ว" }, allowedOrigin);
+    } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message || "ซิงก์ยศสมาชิกไม่สำเร็จ" }, allowedOrigin); }
+  }
   try {
     const actor = await getAuthenticatedAdmin(request);
 
