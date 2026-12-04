@@ -20,6 +20,7 @@ const {
 const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-presence");
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
+const music = require("./music");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -515,6 +516,7 @@ const commands = [
     )
     .toJSON(),
   ...cupid.commands,
+  ...music.commands,
 ];
 
 const rest = new REST({ version: "10" }).setToken(token);
@@ -628,6 +630,7 @@ async function syncAllGuildMembers(guild) {
 client.once(Events.ClientReady, async (readyClient) => {
   await cupid.restore(readyClient);
   console.log(`ON KING BOT ONLINE: ${readyClient.user.tag}`);
+  await music.initialize(readyClient).catch(error => console.error("ON KING MUSIC initialize failed:", error));
 
   readyClient.user.setPresence({
     activities: [{ name: "ON KING COMMUNITY", type: ActivityType.Watching }],
@@ -709,6 +712,7 @@ client.on(Events.GuildMemberRemove, async (member) => {
 
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
+    if (await music.handleInteraction(interaction, client)) return;
     if (await cupid.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
