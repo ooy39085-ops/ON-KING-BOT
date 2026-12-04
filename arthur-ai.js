@@ -169,6 +169,11 @@ function createArthurAI(options = {}) {
       }
       const answer = await callGemini(userId, item.text);
       await sendReply(message, answer);
+      if (daily.total >= globalDailyLimit && !daily.limitNotified) {
+        daily.limitNotified = true;
+        try { persist(); } catch (error) { console.error("[ARTHUR] บันทึกสถานะแจ้งลิมิตไม่สำเร็จ:", error.message); }
+        await sendReply(message, "👑 วันนี้ ON KING ใช้โควตาคุยกับอาเธอร์ครบ 100 ข้อความแล้วครับ ถึงลิมิตวันนี้แล้ว และจะกลับมาใช้งานได้อีกครั้งหลังเที่ยงคืนตามเวลาไทย");
+      }
     } catch (error) {
       console.error("[ARTHUR] ตอบข้อความไม่สำเร็จ:", "model=" + model, "status=" + (error.status || ""), error.message, error.apiMessage || "");
       let notice = "อาเธอร์ขัดข้องชั่วคราวครับ ลองส่งข้อความอีกครั้งในอีกสักครู่";
