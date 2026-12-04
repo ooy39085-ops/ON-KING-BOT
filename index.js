@@ -469,6 +469,18 @@ async function beginSearch(interaction, selection) {
 
 const commands = [
   new SlashCommandBuilder()
+    .setName("set-airoom")
+    .setDescription("กำหนดห้องข้อความสำหรับให้ ARTHUR AI ตอบ")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addChannelOption(option =>
+      option
+        .setName("channel")
+        .setDescription("เลือกห้องข้อความที่ต้องการให้ ARTHUR ตอบ")
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    )
+    .toJSON(),
+  new SlashCommandBuilder()
     .setName("ping")
     .setDescription("ตรวจสอบว่า ON KING BOT ทำงานปกติหรือไม่")
     .toJSON(),
@@ -714,6 +726,28 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (await cupid.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
+      if (interaction.commandName === "set-airoom") {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+          await interaction.reply({ content: "คำสั่งนี้สำหรับแอดมินที่มีสิทธิ์ Manage Server เท่านั้นครับ", ephemeral: true });
+          return;
+        }
+        const selectedChannel = interaction.options.getChannel("channel", true);
+        try {
+          arthurAI.setChannel(selectedChannel.id);
+          await interaction.reply({
+            content: `ตั้งค่าห้อง ARTHUR AI สำเร็จแล้วครับ 👑\\nอาเธอร์จะตอบข้อความในห้อง ${selectedChannel} เท่านั้น\\nหากต้องการเปลี่ยนห้อง ให้ใช้ /set-airoom อีกครั้งครับ`,
+            ephemeral: true
+          });
+        } catch (error) {
+          console.error("ตั้งค่าห้อง ARTHUR ไม่สำเร็จ:", error);
+          await interaction.reply({
+            content: "บันทึกห้อง ARTHUR ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์เขียนไฟล์ของโฮสต์ครับ",
+            ephemeral: true
+          });
+        }
+        return;
+      }
+
       if (interaction.commandName === "ping") {
         const latency = Math.round(client.ws.ping);
         await interaction.reply(
