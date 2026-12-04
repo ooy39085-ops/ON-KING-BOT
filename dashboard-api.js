@@ -235,9 +235,7 @@ async function handleRequest(request, response, client) {
   if (request.method === "POST" && requestUrl.pathname === "/api/card-settings") {
     try {
       const body = await readJson(request);
-      const requestedGuildId = String(body.guildId || "");
-      const availableGuilds = [...client.guilds.cache.values()];
-      const guildId = requestedGuildId || (availableGuilds.length === 1 ? availableGuilds[0].id : "");
+      const guildId = String(body.guildId || "");
       const actor = await requireDiscordGuildOwner(request, client, guildId);
       enforceMutationLimit(request, actor.user.id);
       const settings = readAllCardSettings();
@@ -253,7 +251,9 @@ async function handleRequest(request, response, client) {
     if (request.method === "POST" && requestUrl.pathname === "/api/gangs/role") {
       enforceMutationLimit(request, actor.user.id);
       const body = await readJson(request);
-      const guildId = String(body.guildId || "");
+      const requestedGuildId = String(body.guildId || "");
+      const availableGuilds = [...client.guilds.cache.values()];
+      const guildId = requestedGuildId || (availableGuilds.length === 1 ? availableGuilds[0].id : "");
       const gangId = String(body.gangId || "");
       const gangName = String(body.gangName || "").trim().slice(0, 100);
       if (!/^\\d{15,22}$/.test(guildId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) || !gangName) return sendJson(response, 400, { error: "ข้อมูลเซิร์ฟเวอร์หรือชื่อแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
