@@ -49,6 +49,24 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Invalid JSON body" }, 400);
   }
 
+  if (body?.action === "get_gang_default_guild") {
+    const headers: Record<string, string> = { apikey: serviceKey };
+    if (!serviceKey.startsWith("sb_secret_")) headers["Authorization"] = "Bearer " + serviceKey;
+    const read = await fetch(supabaseUrl + "/rest/v1/site_settings?key=eq.discord_gang_default_guild&select=value", { headers });
+    if (!read.ok) return json({ error: "Could not read default Discord guild" }, 502);
+    const rows = await read.json();
+    const guildId = rows?.[0]?.value?.guild_id;
+    return json({ ok: true, guild_id: typeof guildId === "string" ? guildId : null });
+  }
+
+  if (body?.action === "set_gang_default_guild") {
+    if (typeof body.guild_id !== "string" || !/^\d{15,22}$/.test(body.guild_id)) return json({ error: "Invalid default Discord guild" }, 400);
+    const headers: Record<string, string> = { apikey: serviceKey, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" };
+    if (!serviceKey.startsWith("sb_secret_")) headers["Authorization"] = "Bearer " + serviceKey;
+    const write = await fetch(supabaseUrl + "/rest/v1/site_settings?on_conflict=key", { method: "POST", headers, body: JSON.stringify({ key: "discord_gang_default_guild", value: { guild_id: body.guild_id }, updated_at: new Date().toISOString() }) });
+    if (!write.ok) return json({ error: "Could not save default Discord guild" }, 502);
+    return json({ ok: true, guild_id: body.guild_id });
+  }
   if (body?.action === "get_gang_role_map") {
     if (typeof body.guild_id !== "string" || !/^\d{15,22}$/.test(body.guild_id)) return json({ error: "Valid guild_id is required" }, 400);
     const headers: Record<string, string> = { apikey: serviceKey };
