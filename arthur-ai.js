@@ -55,7 +55,7 @@ function splitMessage(text) {
 function createArthurAI(options = {}) {
   const channelId = String(options.channelId || process.env.ARTHUR_CHANNEL_ID || "").trim();
   const apiKey = String(options.apiKey || process.env.GEMINI_API_KEY || "").trim();
-  const model = String(options.model || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+  const model = String(options.model || process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
   const concurrency = Math.max(1, Math.min(5, Number(options.concurrency || process.env.ARTHUR_MAX_CONCURRENT || 2)));
   const maxQueue = Math.max(10, Number(options.maxQueue || process.env.ARTHUR_MAX_QUEUE || 100));
   const userDailyLimit = Math.max(1, Number(options.userDailyLimit || process.env.ARTHUR_USER_DAILY_LIMIT || 10));
