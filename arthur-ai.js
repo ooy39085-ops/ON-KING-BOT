@@ -283,8 +283,8 @@ function createArthurAI(options = {}) {
     return true;
   }
 
-  function setChannel(channelId) {
-    const nextChannelId = String(channelId || "").trim();
+  function setChannel(targetChannelId) {
+    const nextChannelId = String(targetChannelId || "").trim();
     if (!/^\d{15,25}$/.test(nextChannelId)) throw new Error("Invalid Discord channel ID");
     const previousChannelId = channelId;
     const previousStoreChannelId = store.channelId;
