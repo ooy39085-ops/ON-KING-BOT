@@ -34,6 +34,15 @@ This runs `node --check` on the five JavaScript source files and verifies the CU
 
 Set credentials as environment variables in the host; never place their values in Git:
 
+- `ARTHUR_CHANNEL_ID` (Discord text-channel ID where ARTHUR should auto-reply)
+- `GEMINI_API_KEY` (Google AI Studio API key; configure only in host environment variables)
+- `GEMINI_MODEL` (optional; defaults to `gemini-2.5-flash`)
+- `ARTHUR_MAX_CONCURRENT` (optional; defaults to 2, max 5)
+- `ARTHUR_MAX_QUEUE` (optional; defaults to 100)
+- `ARTHUR_USER_DAILY_LIMIT` (optional; defaults to 10)
+- `ARTHUR_DAILY_LIMIT` (optional; defaults to 100)
+- `ARTHUR_USER_COOLDOWN_MS` (optional; defaults to 4000)
+- `ARTHUR_HISTORY_TURNS` (optional; defaults to 8)
 - `DISCORD_BOT_TOKEN`
 - `DISCORD_SYNC_SECRET`
 - `SUPABASE_URL` (the source has the ON KING project URL as a fallback)
@@ -43,6 +52,16 @@ Set credentials as environment variables in the host; never place their values i
 - `ONKING_CUPID_CARD_TEMPLATE_BASE_URL` (optional; defaults to `https://onking1510u.netlify.app/assets/cupid`)
 
 The Dashboard API runs in the same Node process as the Discord bot in the current implementation. Therefore, testing the live API currently requires starting that process, which also attempts Discord login. Keep live testing disabled until the owner explicitly approves it.
+
+## ARTHUR AI (feature branch)
+
+- ARTHUR replies automatically to plain text messages in the one channel selected by `ARTHUR_CHANNEL_ID`; no slash command is needed.
+- Members can set a personal AI nickname by typing `ตั้งชื่อเป็น <ชื่อ>` and reset it with `รีเซ็ตชื่อ`.
+- Requires the Discord **Message Content Intent** to be enabled in the Discord Developer Portal as well as `GatewayIntentBits.MessageContent` in code.
+- Uses Gemini API through `GEMINI_API_KEY`. The default model is `gemini-2.5-flash`; verify current model availability and free-tier limits in Google AI Studio before deployment.
+- Defaults are intentionally conservative for a free-tier pilot: two simultaneous provider calls, a queue of 100, 10 requests per member per day, and 100 requests globally per day. This does not guarantee 50 simultaneous answers; requests are queued and provider limits still apply.
+- Personal nicknames and daily usage counters are stored in `on-king-arthur-data.json` (ignored by Git). Conversation history is isolated per Discord user in process memory and is lost on restart. This first version does not use Supabase.
+- Keep the bot offline until the owner explicitly approves live testing.
 
 ## Project notes
 
