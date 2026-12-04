@@ -469,6 +469,11 @@ async function beginSearch(interaction, selection) {
 
 const commands = [
   new SlashCommandBuilder()
+    .setName("setup-arthur")
+    .setDescription("สร้างโซน ON KING — ARTHUR AI พร้อมห้องแชทและห้องประกอบ")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .toJSON(),
+  new SlashCommandBuilder()
     .setName("set-airoom")
     .setDescription("กำหนดห้องข้อความสำหรับให้ ARTHUR AI ตอบ")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -726,6 +731,79 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (await cupid.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
+      if (interaction.commandName === "setup-arthur") {
+        if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+          await interaction.reply({ content: "คำสั่งนี้ใช้ได้เฉพาะแอดมินที่มีสิทธิ์ Manage Server ภายในเซิร์ฟเวอร์ครับ", ephemeral: true });
+          return;
+        }
+        await interaction.deferReply({ ephemeral: true });
+        const guild = interaction.guild;
+        const categoryName = "👑・ＯＮ ＫＩＮＧ — 𝐀𝐑𝐓𝐇𝐔𝐑 𝐀𝐈 𝐙𝐎𝐍𝐄";
+        const channelSpecs = [
+          { name: "🤖・คุยกับอาเธอร์", topic: "ห้องสนทนาหลักกับ ARTHUR AI • พิมพ์ข้อความได้ทันที" },
+          { name: "📢・ประกาศ-ai", topic: "ข่าวสารและประกาศเกี่ยวกับ ON KING ARTHUR AI" },
+          { name: "💡・แนะนำ-ai", topic: "เสนอไอเดีย แจ้งปัญหา และแนะนำการพัฒนา ARTHUR AI" },
+          { name: "🛠️・ตั้งค่า-ai", topic: "พื้นที่ข้อมูลและคำแนะนำการตั้งค่า ARTHUR AI สำหรับทีมงาน" },
+          { name: "📊・สถานะ-ai", topic: "ข้อมูลสถานะและประกาศการให้บริการ ARTHUR AI" }
+        ];
+        try {
+          await guild.channels.fetch();
+          let category = guild.channels.cache.find(channel =>
+            channel.type === ChannelType.GuildCategory && channel.name === categoryName
+          );
+          let categoryCreated = false;
+          if (!category) {
+            category = await guild.channels.create({
+              name: categoryName,
+              type: ChannelType.GuildCategory,
+              reason: "ตั้งค่าโซน ON KING — ARTHUR AI โดยผู้ดูแล"
+            });
+            categoryCreated = true;
+          }
+          const results = [];
+          let chatChannel = null;
+          for (const spec of channelSpecs) {
+            let channel = guild.channels.cache.find(item =>
+              item.type === ChannelType.GuildText &&
+              item.parentId === category.id &&
+              item.name === spec.name
+            );
+            let created = false;
+            if (!channel) {
+              channel = await guild.channels.create({
+                name: spec.name,
+                type: ChannelType.GuildText,
+                parent: category.id,
+                topic: spec.topic,
+                reason: "สร้างห้องภายในโซน ON KING — ARTHUR AI"
+              });
+              created = true;
+            }
+            if (spec.name === "🤖・คุยกับอาเธอร์") chatChannel = channel;
+            results.push((created ? "สร้างแล้ว" : "มีอยู่แล้ว") + " • " + channel.name);
+          }
+          if (!chatChannel) throw new Error("ไม่พบห้องแชทหลักของ ARTHUR");
+          arthurAI.setChannel(chatChannel.id);
+          await interaction.editReply({
+            content: [
+              "👑 **ON KING — ARTHUR AI ZONE พร้อมแล้วครับ!**",
+              categoryCreated ? "สร้างหมวดหมู่ใหม่เรียบร้อย" : "ใช้หมวดหมู่เดิมที่มีอยู่แล้ว",
+              "",
+              ...results,
+              "",
+              "ตั้งค่า ARTHUR ให้ตอบในห้อง " + chatChannel + " เรียบร้อยแล้วครับ",
+              "หมายเหตุ: ระบบจะไม่สร้างห้องซ้ำ และยังไม่เปลี่ยนแปลงหมวดหมู่อื่นในเซิร์ฟเวอร์"
+            ].join("\n")
+          });
+        } catch (error) {
+          console.error("[ARTHUR] สร้างโซนไม่สำเร็จ:", error);
+          await interaction.editReply({
+            content: "สร้างโซน ARTHUR ไม่สำเร็จครับ กรุณาตรวจสอบสิทธิ์บอท **Manage Channels** และลองอีกครั้ง"
+          }).catch(() => {});
+        }
+        return;
+      }
+
       if (interaction.commandName === "set-airoom") {
         if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
           await interaction.reply({ content: "คำสั่งนี้สำหรับแอดมินที่มีสิทธิ์ Manage Server เท่านั้นครับ", ephemeral: true });
