@@ -19,13 +19,14 @@ function readStore() {
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return {
         names: parsed.names && typeof parsed.names === "object" ? parsed.names : {},
-        usage: parsed.usage && typeof parsed.usage === "object" ? parsed.usage : {}
+        usage: parsed.usage && typeof parsed.usage === "object" ? parsed.usage : {},
+        channelId: typeof parsed.channelId === "string" ? parsed.channelId : ""
       };
     }
   } catch (error) {
     if (error.code !== "ENOENT") console.error("[ARTHUR] อ่านไฟล์ข้อมูลไม่สำเร็จ:", error.message);
   }
-  return { names: {}, usage: {} };
+  return { names: {}, usage: {}, channelId: "" };
 }
 
 function saveStore(store) {
@@ -53,7 +54,7 @@ function splitMessage(text) {
 }
 
 function createArthurAI(options = {}) {
-  const channelId = String(options.channelId || process.env.ARTHUR_CHANNEL_ID || "").trim();
+  const configuredChannelId = String(options.channelId || process.env.ARTHUR_CHANNEL_ID || "").trim();
   const apiKey = String(options.apiKey || process.env.GEMINI_API_KEY || "").trim();
   const model = String(options.model || process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
   const concurrency = Math.max(1, Math.min(5, Number(options.concurrency || process.env.ARTHUR_MAX_CONCURRENT || 2)));
@@ -64,6 +65,7 @@ function createArthurAI(options = {}) {
   const maxHistory = Math.max(2, Math.min(20, Number(options.maxHistory || process.env.ARTHUR_HISTORY_TURNS || 8)));
   const maxInputChars = Math.max(200, Math.min(4000, Number(options.maxInputChars || process.env.ARTHUR_MAX_INPUT_CHARS || 1600)));
   const store = readStore();
+  let channelId = String(store.channelId || configuredChannelId).trim();
   const histories = new Map();
   const lastRequestAt = new Map();
   const queue = [];
@@ -194,10 +196,35 @@ function createArthurAI(options = {}) {
   }
 
   async function handleMessage(message) {
-    if (!channelId || message.channelId !== channelId) return false;
     if (!message.guild || !message.author || message.author.bot || message.webhookId) return false;
     const raw = String(message.content || "").trim();
     if (!raw) return false;
+
+    // ผู้ดูแลสามารถพิมพ์คำสั่งนี้ในห้องที่ต้องการให้ ARTHUR ใช้งานได้
+    if (/^(?:ตั้งห้องอาเธอร์|ตั้งห้อง\s*AI)$/i.test(raw)) {
+      const permissions = message.memberPermissions;
+      const canManage = Boolean(permissions &&
+        (permissions.has("ManageGuild") || permissions.has("Administrator")));
+      if (!canManage) {
+        await sendReply(message, "คำสั่งนี้ใช้ได้เฉพาะผู้ดูแลเซิร์ฟเวอร์ที่มีสิทธิ์จัดการเซิร์ฟเวอร์ครับ");
+        return true;
+      }
+      const previousChannelId = channelId;
+      channelId = message.channelId;
+      store.channelId = channelId;
+      try {
+        saveStore(store);
+        await sendReply(message, "ตั้งค่าห้องอาเธอร์เรียบร้อยแล้วครับ! ต่อจากนี้อาเธอร์จะตอบข้อความในห้องนี้: <#" + channelId + "> 👑");
+      } catch (error) {
+        channelId = previousChannelId;
+        store.channelId = previousChannelId;
+        console.error("[ARTHUR] บันทึกห้องใช้งานไม่สำเร็จ:", error.message);
+        await sendReply(message, "บันทึกห้องไม่สำเร็จครับ กรุณาตรวจสอบพื้นที่จัดเก็บข้อมูล");
+      }
+      return true;
+    }
+
+    if (!channelId || message.channelId !== channelId) return false;
 
     const setName = raw.match(/^(?:ตั้งชื่อ(?:อาเธอร์|AI)?(?:ของฉัน)?|เปลี่ยนชื่อ(?:อาเธอร์|AI)?)(?:\s+เป็น)?\s+(.+)$/i);
     if (setName) {
