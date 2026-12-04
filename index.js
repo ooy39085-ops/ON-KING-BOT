@@ -631,6 +631,20 @@ async function sendMemberBatch(guildId, members) {
   }
 }
 
+async function syncGangMembershipFromDiscord(member) {
+  if (!syncSecret || !member?.guild?.id) return false;
+  try {
+    const response = await fetch(syncUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-onking-sync-secret": syncSecret },
+      body: JSON.stringify({ action: "sync_gang_member", guild_id: member.guild.id, discord_user_id: member.id, role_ids: [...member.roles.cache.keys()] })
+    });
+    if (!response.ok) { const details = await response.text(); console.warn("ซิงก์ยศแก๊งค์จาก Discord ไม่สำเร็จ:", response.status, details.slice(0, 250)); return false; }
+    const result = await response.json();
+    if (result.changes?.length) console.log("ซิงก์สมาชิกแก๊งค์จาก Discord:", result.changes);
+    return true;
+  } catch (error) { console.warn("เชื่อมต่อระบบซิงก์แก๊งค์ไม่สำเร็จ:", error.message); return false; }
+}
 async function syncAllGuildMembers(guild) {
   if (!syncSecret) {
     console.warn("ยังไม่ได้ตั้ง DISCORD_SYNC_SECRET — ยังไม่เริ่มซิงก์สมาชิก");
@@ -690,10 +704,12 @@ client.on(Events.GuildCreate, async (guild) => {
 
 client.on(Events.GuildMemberAdd, async (member) => {
   await sendMemberBatch(member.guild.id, [member]);
+  await syncGangMembershipFromDiscord(member);
 });
 
 client.on(Events.GuildMemberUpdate, async (_oldMember, newMember) => {
   await sendMemberBatch(newMember.guild.id, [newMember]);
+  await syncGangMembershipFromDiscord(newMember);
 });
 
 client.on(Events.GuildMemberRemove, async (member) => {
