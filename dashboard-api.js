@@ -262,6 +262,19 @@ async function handleRequest(request, response, client) {
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
   }
 
+  if (request.method === "POST" && requestUrl.pathname === "/api/gangs/link-discord") {
+    try {
+      const actor = await getDiscordLinkedUser(request);
+      const body = await readJson(request);
+      const candidates = actor.guilds.filter(guild => client.guilds.cache.has(guild.id));
+      const guildId = String(body.guildId || (candidates.length === 1 ? candidates[0].id : ""));
+      if (!guildId) return sendJson(response, 400, { error: "กรุณาเลือกเซิร์ฟเวอร์ Discord ที่บอท ON KING เข้าร่วมอยู่" }, allowedOrigin);
+      if (!candidates.some(guild => guild.id === guildId)) return sendJson(response, 403, { error: "บัญชี Discord นี้ไม่ได้เป็นสมาชิกของเซิร์ฟเวอร์ที่เลือก" }, allowedOrigin);
+      enforceMutationLimit(request, actor.user.id);
+      const linked = await callGangSyncFunction("link_discord_account", { guild_id: guildId, discord_user_id: actor.discordMe.id, user_id: actor.user.id });
+      return sendJson(response, 200, { ok: true, guildId, discordUserId: actor.discordMe.id, message: "เชื่อมบัญชี Discord กับสมาชิก ON KING ในเซิร์ฟเวอร์เรียบร้อยแล้ว" }, allowedOrigin);
+    } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message || "เชื่อมบัญชี Discord ไม่สำเร็จ" }, allowedOrigin); }
+  }
   if (request.method === "POST" && requestUrl.pathname === "/api/gangs/member-role") {
     try {
       const actor = await getAuthenticatedUser(request);
