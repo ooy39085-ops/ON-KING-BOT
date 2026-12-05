@@ -103,6 +103,15 @@ async function initialize(client) {
       },
       queueOptions: { maxPreviousTracks: 10 }
     });
+    // Catch transport errors emitted by the internal NodeManager. Without this
+    // listener, EventEmitter treats "error" as fatal and can terminate the bot.
+    manager.nodeManager.on("error", (node, error, payload) => {
+      console.error("ON KING MUSIC Lavalink connection error (handled):", {
+        nodeId: node?.id || "unknown",
+        message: error?.message || String(error),
+        payload
+      });
+    });
     manager.on("nodeConnect", node => console.log("ON KING MUSIC: Lavalink connected:", node.id));
     manager.on("nodeError", (node, error) => console.error("ON KING MUSIC Lavalink node error:", node.id, error));
     manager.on("trackStart", async (player, track) => {
