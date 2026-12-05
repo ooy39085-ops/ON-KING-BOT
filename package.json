@@ -8,7 +8,7 @@
     "check": "node --check index.js && node --check music.js && node -e \"const m=require('./music'); if (!Array.isArray(m.commands) || typeof m.initialize !== 'function' || typeof m.handleInteraction !== 'function') process.exit(1); console.log('MUSIC module load OK')\" && node --check arthur-ai.js && node --check dashboard-api.js && node --check voice-presence.js && node --check cupid.js && node --check card-renderer.js && node -e \"const c=require('./cupid'); if (!Array.isArray(c.commands) || typeof c.handle !== 'function' || typeof c.restore !== 'function') process.exit(1); console.log('CUPID module load OK; commands:', c.commands.map(x => x.name).join(', '))\""
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.22.2"
   },
   "dependencies": {
     "discord.js": "^14.22.1",
