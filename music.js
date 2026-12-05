@@ -1,13 +1,16 @@
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require("discord.js");
+const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType, PermissionFlagsBits } = require("discord.js");
 const { LavalinkManager } = require("lavalink-client");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const DATA_FILE = path.join(__dirname, "onking-music-data.json");
-let musicData = { favorites: {}, stats: {} };
+let musicData = { favorites: {}, stats: {}, settings: {} };
 try {
   if (fs.existsSync(DATA_FILE)) musicData = { ...musicData, ...JSON.parse(fs.readFileSync(DATA_FILE, "utf8")) };
 } catch (error) { console.error("ON KING MUSIC data load:", error.message); }
+musicData.favorites ||= {};
+musicData.stats ||= {};
+musicData.settings ||= {};
 function saveMusicData() {
   try { fs.writeFileSync(DATA_FILE, JSON.stringify(musicData, null, 2)); }
   catch (error) { console.error("ON KING MUSIC data save:", error.message); }
@@ -25,6 +28,8 @@ function favoriteList(guildId, userId) {
 
 const queues = new Map();
 const textChannels = new Map();
+// Latest requested destination while the current voice room is still occupied.
+const pendingVoiceTargets = new Map();
 const controlMessages = new Map();
 const progressTimers = new Map();
 let manager = null;
@@ -39,7 +44,13 @@ const commands = [
   new SlashCommandBuilder().setName("queue").setDescription("ดูคิวเพลง"),
   new SlashCommandBuilder().setName("volume").setDescription("ปรับเสียง").addIntegerOption(o => o.setName("level").setDescription("ระดับเสียง 0 ถึง 100").setMinValue(0).setMaxValue(100).setRequired(true)),
   new SlashCommandBuilder().setName("stopmusic").setDescription("หยุดเพลงและกลับห้องเสียงประจำ"),
-  new SlashCommandBuilder().setName("music").setDescription("เปิดเมนู ON KING MUSIC")
+  new SlashCommandBuilder().setName("music").setDescription("เปิดเมนู ON KING MUSIC"),
+  new SlashCommandBuilder()
+    .setName("music-setup")
+    .setDescription("ตั้งค่าห้องฝากเพลงและห้องเสียงสำหรับ ON KING MUSIC")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addChannelOption(o => o.setName("request_channel").setDescription("ห้องข้อความสำหรับฝากเพลง").addChannelTypes(ChannelType.GuildText).setRequired(true))
+    .addChannelOption(o => o.setName("voice_channel").setDescription("ห้องเสียงที่บอทจะเปิดเพลง").addChannelTypes(ChannelType.GuildVoice).setRequired(true))
 ].map(x => x.toJSON());
 
 function nodeConfig() {
@@ -367,6 +378,7 @@ async function loadTracks(player, query, requester) {
 }
 
 async function finish(guildId, client, sendNotice = true) {
+  pendingVoiceTargets.delete(guildId);
   if (progressTimers.has(guildId)) {
     clearInterval(progressTimers.get(guildId));
     progressTimers.delete(guildId);
@@ -388,6 +400,34 @@ async function handleCommand(i, client) {
   const guild = i.guild;
   if (!guild) { await i.reply({ content: "ใช้ระบบเพลงในเซิร์ฟเวอร์เท่านั้นครับ", ephemeral: true }); return true; }
   const name = i.commandName;
+
+  if (name === "music-setup") {
+    if (!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      await i.reply({ content: "คำสั่งนี้สำหรับแอดมินที่มีสิทธิ์ Manage Server เท่านั้นครับ", ephemeral: true });
+      return true;
+    }
+    const requestChannel = i.options.getChannel("request_channel", true);
+    const voiceChannel = i.options.getChannel("voice_channel", true);
+    const me = await guild.members.fetchMe();
+    if (!requestChannel.permissionsFor(me)?.has(["ViewChannel", "SendMessages", "EmbedLinks"])) {
+      await i.reply({ content: "บอทต้องมีสิทธิ์ View Channel, Send Messages และ Embed Links ในห้องฝากเพลงครับ", ephemeral: true });
+      return true;
+    }
+    if (!voiceChannel.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) {
+      await i.reply({ content: "บอทต้องมีสิทธิ์ View Channel, Connect และ Speak ในห้องเสียงครับ", ephemeral: true });
+      return true;
+    }
+    musicData.settings[guild.id] = {
+      requestChannelId: requestChannel.id,
+      voiceChannelId: voiceChannel.id
+    };
+    saveMusicData();
+    await i.reply({
+      content: "ตั้งค่าห้องฝากเพลง ON KING สำเร็จแล้วครับ 👑\\nห้องฝากเพลง: " + requestChannel + "\\nห้องเปิดเพลง: " + voiceChannel + "\\nสมาชิกพิมพ์ชื่อเพลงหรือลิงก์ในห้องฝากเพลงได้เลยครับ",
+      ephemeral: true
+    });
+    return true;
+  }
 
   if (name === "music") {
     await i.reply({ content: "👑 **ON KING MUSIC • เมนูพิเศษ**\\nเลือกเมนูที่ต้องการได้เลยครับ", components: musicMenuRows(), ephemeral: true });
@@ -601,4 +641,205 @@ async function handleInteraction(i, client) {
   return true;
 }
 
-module.exports = { commands, initialize, sendRawData, handleInteraction };
+async function movePlayerToVoiceChannel(client, guildId, player, targetChannelId) {
+  const oldChannelId = player?.voiceChannelId;
+  if (!player || !targetChannelId || oldChannelId === targetChannelId) return false;
+
+  const guild = client.guilds.cache.get(guildId);
+  const target = guild
+    ? await guild.channels.fetch(targetChannelId).catch(() => null)
+    : null;
+  if (!target || !target.isVoiceBased()) {
+    pendingVoiceTargets.delete(guildId);
+    return false;
+  }
+
+  const me = await guild.members.fetchMe();
+  if (!target.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) {
+    throw new Error("บอทไม่มีสิทธิ์เข้าห้องเสียงปลายทางครับ");
+  }
+
+  const voicePresence = require("./voice-presence");
+  await voicePresence.setTemporaryVoiceChannel(client, guildId, target.id);
+  try {
+    await player.changeVoiceState({ voiceChannelId: target.id });
+    pendingVoiceTargets.delete(guildId);
+    return true;
+  } catch (error) {
+    if (oldChannelId) {
+      await voicePresence.setTemporaryVoiceChannel(client, guildId, oldChannelId).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+async function handleVoiceStateUpdate(oldState, newState, client) {
+  if (!oldState?.guild || !oldState.channelId || oldState.channelId === newState.channelId) return false;
+
+  const guildId = oldState.guild.id;
+  const player = manager?.getPlayer(guildId);
+  if (!player || player.voiceChannelId !== oldState.channelId) return false;
+
+  // Only move after every human has left the room the bot is currently using.
+  const remainingHumans = [...(oldState.channel?.members?.values() || [])]
+    .filter(member => !member.user?.bot);
+  if (remainingHumans.length > 0) return false;
+
+  const targetId = pendingVoiceTargets.get(guildId);
+  if (!targetId || targetId === player.voiceChannelId) return false;
+
+  const guild = oldState.guild;
+  const target = await guild.channels.fetch(targetId).catch(() => null);
+  if (!target || !target.isVoiceBased()) {
+    pendingVoiceTargets.delete(guildId);
+    return false;
+  }
+
+  // Do not move to a room that the requesting member has already left.
+  const targetHasMembers = [...target.members.values()].some(member => !member.user?.bot);
+  if (!targetHasMembers) {
+    pendingVoiceTargets.delete(guildId);
+    return false;
+  }
+
+  try {
+    const moved = await movePlayerToVoiceChannel(client, guildId, player, target.id);
+    if (moved) {
+      const noticeChannel = textChannels.get(guildId);
+      if (noticeChannel) {
+        await noticeChannel.send("👑 ห้องเดิมไม่มีสมาชิกแล้ว ON KING MUSIC ย้ายไปยังห้องเสียงที่มีคนฝากเพลงล่าสุดเรียบร้อยครับ").catch(() => {});
+      }
+    }
+    return moved;
+  } catch (error) {
+    console.error("ON KING MUSIC auto voice move failed:", error);
+    return false;
+  }
+}
+
+async function handleMessage(message, client) {
+  if (!message?.guild || message.author?.bot) return false;
+  const config = musicData.settings?.[message.guild.id];
+  if (!config?.requestChannelId || message.channelId !== config.requestChannelId) return false;
+
+  const query = String(message.content || "").trim();
+  if (!query) return false;
+
+  let player = null;
+  let createdPlayer = false;
+  let switchedVoice = false;
+  try {
+    if (!await initialize(client) || !manager?.useable) {
+      await message.reply("ระบบเพลงยังเชื่อมต่อ Lavalink ไม่สำเร็จครับ กรุณาแจ้งแอดมินตรวจสอบระบบ").catch(() => {});
+      return true;
+    }
+
+    const member = await message.guild.members.fetch(message.author.id).catch(() => null);
+    const voiceChannel = member?.voice?.channel;
+    if (!voiceChannel || !voiceChannel.isVoiceBased()) {
+      await message.reply("ก่อนฝากเพลง กรุณาเข้าห้องเสียงที่ต้องการฟังเพลงก่อนนะครับ 👑").catch(() => {});
+      return true;
+    }
+    const me = await message.guild.members.fetchMe();
+    if (!voiceChannel.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) {
+      await message.reply("บอทยังไม่มีสิทธิ์เข้าหรือพูดในห้องเสียงของคุณครับ").catch(() => {});
+      return true;
+    }
+
+    const existing = manager.getPlayer(message.guild.id);
+    if (existing?.voiceChannelId && existing.voiceChannelId !== voiceChannel.id) {
+      const currentChannel = await message.guild.channels.fetch(existing.voiceChannelId).catch(() => null);
+      const currentHumans = [...(currentChannel?.members?.values() || [])]
+        .filter(currentMember => !currentMember.user?.bot);
+      if (currentHumans.length > 0) {
+        // Keep playing in the occupied room; remember the latest requested destination.
+        pendingVoiceTargets.set(message.guild.id, voiceChannel.id);
+      } else {
+        await movePlayerToVoiceChannel(client, message.guild.id, existing, voiceChannel.id);
+        switchedVoice = true;
+      }
+    } else {
+      pendingVoiceTargets.delete(message.guild.id);
+    }
+
+    if (!existing) {
+      await require("./voice-presence").setTemporaryVoiceChannel(client, message.guild.id, voiceChannel.id);
+      switchedVoice = true;
+    }
+    player = existing || manager.createPlayer({
+      guildId: message.guild.id,
+      voiceChannelId: voiceChannel.id,
+      textChannelId: message.channelId,
+      selfDeaf: false,
+      selfMute: false,
+      volume: getState(message.guild.id).volume
+    });
+    createdPlayer = !existing;
+    textChannels.set(message.guild.id, message.channel);
+    await player.connect();
+
+    const loaded = await loadTracks(player, query, message.author);
+    const requestedTracks = loaded.isPlaylist ? loaded.tracks.slice(0, 25) : loaded.tracks.slice(0, 1);
+    if (!requestedTracks.length) throw new Error("ไม่พบเพลงที่ต้องการครับ");
+
+    const queued = player.queue?.tracks || [];
+    const current = player.queue?.current;
+    const existingKeys = new Set([current, ...queued].filter(Boolean).map(track => {
+      const info = track.info || {};
+      return info.uri || info.identifier || info.title;
+    }));
+    const freshTracks = requestedTracks.filter(track => {
+      const info = track.info || {};
+      const key = info.uri || info.identifier || info.title;
+      if (!key || existingKeys.has(key)) return false;
+      existingKeys.add(key);
+      return true;
+    });
+    if (!freshTracks.length) {
+      await message.reply("เพลงนี้อยู่ในคิวแล้วครับ ไม่เพิ่มเพลงซ้ำให้ 👑").catch(() => {});
+      return true;
+    }
+    if (queued.length + freshTracks.length > 100) {
+      await message.reply("คิวเพลงเต็มแล้วครับ (สูงสุด 100 เพลง) รอให้เพลงเล่นไปก่อนนะครับ").catch(() => {});
+      return true;
+    }
+
+    for (const track of freshTracks) await player.queue.add(track);
+    if (!player.playing) await player.play();
+
+    const first = freshTracks[0];
+    const info = first.info || {};
+    const embed = new EmbedBuilder()
+      .setColor(0xD4AF37)
+      .setTitle("🎵 เพิ่มเพลงเข้าคิวแล้ว")
+      .setDescription("**" + (info.title || "ไม่ทราบชื่อเพลง") + "**" + (info.uri ? "\\n" + info.uri : ""))
+      .addFields(
+        { name: "ผู้ฝากเพลง", value: message.author.toString(), inline: true },
+        { name: "จำนวนที่เพิ่ม", value: String(freshTracks.length) + " เพลง", inline: true }
+      )
+      .setFooter({ text: "ON KING COMMUNITY • MUSIC REQUEST" });
+    const waitingForRoom = player.voiceChannelId !== voiceChannel.id;
+    if (waitingForRoom) {
+      embed.addFields({ name: "สถานะห้องเสียง", value: "มีสมาชิกใช้งานห้องเดิมอยู่ บอทจะย้ายเมื่อห้องเดิมว่างครับ", inline: false });
+    }
+    await message.reply({ embeds: [embed], allowedMentions: { repliedUser: false } }).catch(() => {});
+    return true;
+  } catch (error) {
+    console.error("ON KING MUSIC request error:", error);
+    if (createdPlayer && player) {
+      await player.destroy().catch(() => {});
+      manager?.deletePlayer(message.guild.id);
+    }
+    if (switchedVoice && (!player || createdPlayer)) {
+      queues.delete(message.guild.id);
+      textChannels.delete(message.guild.id);
+      await require("./voice-presence").clearTemporaryVoiceChannel(client, message.guild.id).catch(restoreError =>
+        console.error("ON KING MUSIC request rollback:", restoreError)
+      );
+    }
+    await message.reply("เพิ่มเพลงไม่สำเร็จครับ: " + String(error.message || error).slice(0, 500)).catch(() => {});
+    return true;
+  }
+}
+
+module.exports = { commands, initialize, sendRawData, handleInteraction, handleMessage, handleVoiceStateUpdate };
