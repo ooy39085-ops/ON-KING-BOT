@@ -30,6 +30,7 @@ const queues = new Map();
 const textChannels = new Map();
 // Latest requested destination while the current voice room is still occupied.
 const pendingVoiceTargets = new Map();
+const requestChains = new Map();
 const controlMessages = new Map();
 const progressTimers = new Map();
 let manager = null;
@@ -717,7 +718,7 @@ async function handleVoiceStateUpdate(oldState, newState, client) {
   }
 }
 
-async function handleMessage(message, client) {
+async function processMusicRequest(message, client) {
   if (!message?.guild || message.author?.bot) return false;
   const config = musicData.settings?.[message.guild.id];
   if (!config?.requestChannelId || message.channelId !== config.requestChannelId) return false;
@@ -765,6 +766,7 @@ async function handleMessage(message, client) {
         volume: getState(message.guild.id).volume
       });
       createdPlayer = true;
+      player = searchPlayer;
       await searchPlayer.connect();
     }
 
@@ -854,6 +856,19 @@ async function handleMessage(message, client) {
     }
     await message.reply("เพิ่มเพลงไม่สำเร็จครับ: " + String(error.message || error).slice(0, 500)).catch(() => {});
     return true;
+  }
+}
+
+async function handleMessage(message, client) {
+  if (!message?.guild) return false;
+  const guildId = message.guild.id;
+  const previous = requestChains.get(guildId) || Promise.resolve();
+  const current = previous.catch(() => {}).then(() => processMusicRequest(message, client));
+  requestChains.set(guildId, current);
+  try {
+    return await current;
+  } finally {
+    if (requestChains.get(guildId) === current) requestChains.delete(guildId);
   }
 }
 
