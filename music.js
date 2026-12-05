@@ -2,8 +2,7 @@ const {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, ChannelType, PermissionFlagsBits
 } = require("discord.js");
-const { DisTube, DisTubeError } = require("distube");
-const { DiscordJSAdapter } = require("@distube/discordjs");
+const { DisTube, RepeatMode } = require("distube");
 const { YouTubePlugin } = require("@distube/youtube");
 const { SpotifyPlugin } = require("@distube/spotify");
 const fs = require("node:fs");
@@ -29,9 +28,8 @@ function favoriteList(guildId, userId) {
 }
 function getState(guildId) {
   musicData.settings[guildId] ||= {};
-  const settings = musicData.settings[guildId];
-  if (!Number.isFinite(settings.volume)) settings.volume = 70;
-  return settings;
+  if (!Number.isFinite(musicData.settings[guildId].volume)) musicData.settings[guildId].volume = 70;
+  return musicData.settings[guildId];
 }
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "LIVE";
@@ -63,8 +61,11 @@ const commands = [
     .addChannelOption(o => o.setName("voice_channel").setDescription("ห้องเสียงประจำของระบบเพลง").addChannelTypes(ChannelType.GuildVoice).setRequired(true))
 ].map(x => x.toJSON());
 
-function controlButtons(queue, guildId) {
-  const paused = queue?.status === "paused";
+function currentSong(queue) {
+  return queue?.songs?.[0] || null;
+}
+function controlButtons(queue) {
+  const paused = Boolean(queue?.paused);
   return [
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId("okm:toggle").setEmoji(paused ? "▶️" : "⏸️").setLabel(paused ? "เล่นต่อ" : "พักเพลง").setStyle(paused ? ButtonStyle.Success : ButtonStyle.Secondary),
@@ -79,34 +80,34 @@ function controlButtons(queue, guildId) {
   ];
 }
 
-function nowPlayingEmbed(item, queue, guildId) {
-  const song = item?.song || item || {};
+function nowPlayingEmbed(song, queue, guildId) {
+  song = song || {};
   const state = getState(guildId);
   const duration = Number(song.duration || 0);
-  const position = Number(queue?.position || 0);
+  const position = Number(queue?.currentTime || 0);
   const progress = duration > 0 ? Math.max(0, Math.min(12, Math.round((position / duration) * 12))) : 0;
   const bar = duration > 0 ? "▬".repeat(progress) + "🔘" + "▬".repeat(12 - progress) : "🔴 LIVE";
   const embed = new EmbedBuilder().setColor(0xD4AF37).setTitle("👑 ON KING MUSIC • NOW PLAYING")
-    .setDescription("**[" + (song.name || "ไม่ทราบชื่อเพลง") + "](" + (song.url || "https://discord.com") + ")**\nศิลปิน: " + (song.uploader?.name || song.artist || "ไม่ระบุ"))
+    .setDescription("**[" + (song.name || "ไม่ทราบชื่อเพลง") + "](" + (song.url || "https://discord.com") + ")**\nศิลปิน: " + (song.uploader?.name || "ไม่ระบุ"))
     .addFields(
       { name: "ความคืบหน้า", value: bar + "\n" + formatTime(position) + " / " + formatTime(duration), inline: false },
-      { name: "เสียง", value: (queue?.voice?.volume ?? state.volume) + "%", inline: true },
-      { name: "แหล่งเพลง", value: song.source || (song.plugin?.name || "YouTube / Spotify"), inline: true }
+      { name: "เสียง", value: (queue?.volume ?? state.volume) + "%", inline: true },
+      { name: "แหล่งเพลง", value: song.source || "YouTube / Spotify", inline: true }
     ).setFooter({ text: "ON KING COMMUNITY • MUSIC" });
-  const thumbnail = song.thumbnail || song.thumbnails?.[0]?.url;
-  if (thumbnail) embed.setThumbnail(thumbnail);
+  if (song.thumbnail) embed.setThumbnail(song.thumbnail);
   return embed;
 }
 
 function queueEmbed(queue, guildId) {
-  const current = queue?.current;
-  const upcoming = queue?.upcoming || [];
-  const lines = upcoming.slice(0, 15).map((item, index) => (index + 1) + ". " + (item.song?.name || "ไม่ทราบชื่อเพลง"));
+  const songs = queue?.songs || [];
+  const current = songs[0];
+  const lines = songs.slice(1, 16).map((song, index) => (index + 1) + ". " + (song.name || "ไม่ทราบชื่อเพลง"));
   return new EmbedBuilder().setColor(0xD4AF37).setTitle("👑 ON KING MUSIC • QUEUE")
-    .setDescription("สถานะ: " + (queue?.status || "ไม่มีคิว") + "\nกำลังเล่น: " + (current?.song?.name || "ไม่มี") + "\n\n" +
+    .setDescription("สถานะ: " + (queue?.paused ? "พักเพลง" : queue?.playing ? "กำลังเล่น" : "ไม่มีคิว") +
+      "\nกำลังเล่น: " + (current?.name || "ไม่มี") + "\n\n" +
       (lines.join("\n") || "ไม่มีเพลงถัดไป") +
-      (upcoming.length > 15 ? "\nและอีก " + (upcoming.length - 15) + " เพลง" : ""))
-    .addFields({ name: "เสียง", value: (queue?.voice?.volume ?? getState(guildId).volume) + "%", inline: true });
+      (songs.length > 16 ? "\nและอีก " + (songs.length - 16) + " เพลง" : ""))
+    .addFields({ name: "เสียง", value: (queue?.volume ?? getState(guildId).volume) + "%", inline: true });
 }
 
 function musicMenuRows() {
@@ -125,10 +126,9 @@ function musicMenuRows() {
   return [new ActionRowBuilder().addComponents(menu)];
 }
 
-async function lookupLyrics(item) {
-  const song = item?.song || {};
-  const title = String(song.name || "").replace(/\s*\([^)]*\)/g, "").trim();
-  const artist = String(song.uploader?.name || "").split(/[,-]/)[0].trim();
+async function lookupLyrics(song) {
+  const title = String(song?.name || "").replace(/\s*\([^)]*\)/g, "").trim();
+  const artist = String(song?.uploader?.name || "").split(/[,-]/)[0].trim();
   const params = new URLSearchParams({ track_name: title, artist_name: artist });
   const response = await fetch("https://lrclib.net/api/search?" + params, { signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error("บริการเนื้อเพลงไม่พร้อมใช้งาน");
@@ -145,11 +145,11 @@ async function setVoiceChannelSongStatus(client, channelId, title) {
   } catch (error) { console.warn("ON KING MUSIC voice status:", error?.message || error); }
 }
 
-async function publishNowPlaying(guildId, item) {
+async function publishNowPlaying(queue, song) {
+  const guildId = queue?.id || queue?.guild?.id;
   const channel = textChannels.get(guildId);
   if (!channel) return;
-  const queue = distube?.getQueue(guildId);
-  const payload = { embeds: [nowPlayingEmbed(item, queue, guildId)], components: controlButtons(queue, guildId) };
+  const payload = { embeds: [nowPlayingEmbed(song, queue, guildId)], components: controlButtons(queue) };
   const previous = controlMessages.get(guildId);
   try {
     const latest = await channel.send(payload);
@@ -164,13 +164,11 @@ function startProgressUpdates(guildId) {
   const timer = setInterval(async () => {
     const queue = distube?.getQueue(guildId);
     const message = controlMessages.get(guildId);
-    if (!queue?.current || !message || updating) return;
+    const song = currentSong(queue);
+    if (!song || !message || updating) return;
     updating = true;
     try {
-      await message.edit({
-        embeds: [nowPlayingEmbed(queue.current, queue, guildId)],
-        components: controlButtons(queue, guildId)
-      });
+      await message.edit({ embeds: [nowPlayingEmbed(song, queue, guildId)], components: controlButtons(queue) });
     } catch (error) { console.warn("ON KING MUSIC progress update:", error?.message || error); }
     finally { updating = false; }
   }, 10000);
@@ -191,9 +189,9 @@ async function closeControlMessage(guildId, content) {
 async function finish(guildId, client, sendNotice = true) {
   finishingGuilds.add(guildId);
   const queue = distube?.getQueue(guildId);
+  const channelId = queue?.voiceChannel?.id || queue?.voiceChannelId;
   if (queue) await queue.stop().catch(error => console.warn("ON KING MUSIC stop:", error.message));
   await closeControlMessage(guildId, "⏹️ หยุดเพลงแล้วครับ ON KING กลับห้องเสียงประจำให้แล้ว 👑");
-  const channelId = queue?.voice?.channelId;
   if (channelId) await setVoiceChannelSongStatus(client, channelId, null);
   textChannels.delete(guildId);
   await require("./voice-presence").clearTemporaryVoiceChannel(client, guildId)
@@ -204,20 +202,18 @@ async function finish(guildId, client, sendNotice = true) {
 
 function initialize(client) {
   if (initialized) return true;
-  distube = new DisTube({
-    adapter: new DiscordJSAdapter(client),
-    plugins: [new YouTubePlugin(), new SpotifyPlugin()],
-    maxPlaylistSongs: 25,
+  distube = new DisTube(client, {
+    plugins: [new SpotifyPlugin(), new YouTubePlugin()],
     emitNewSongOnly: false,
-    onDiagnostic: diagnostic => {
-      if (diagnostic.severity === "error") console.error("ON KING MUSIC diagnostic:", diagnostic);
-    }
+    savePreviousSongs: true,
+    joinNewVoiceChannel: true,
+    leaveOnEmpty: false,
+    leaveOnFinish: false,
+    ffmpeg: { path: require("ffmpeg-static") }
   });
 
-  distube.on("queue.item.started", async event => {
-    const guildId = event.guildId;
-    const song = event.item?.song;
-    if (!song) return;
+  distube.on("playSong", async (queue, song) => {
+    const guildId = queue.id || queue.guild?.id;
     const key = song.url || song.name;
     musicData.stats[guildId] ||= {};
     const stat = musicData.stats[guildId][key] || { title: song.name || "ไม่ทราบชื่อเพลง", plays: 0 };
@@ -226,42 +222,33 @@ function initialize(client) {
     stat.lastPlayedAt = new Date().toISOString();
     musicData.stats[guildId][key] = stat;
     saveMusicData();
-    const queue = distube.getQueue(guildId);
-    if (queue?.voice?.channelId) await setVoiceChannelSongStatus(client, queue.voice.channelId, song.name);
-    await publishNowPlaying(guildId, event.item);
+    const channelId = queue.voiceChannel?.id || queue.voiceChannelId;
+    if (channelId) await setVoiceChannelSongStatus(client, channelId, song.name);
+    await publishNowPlaying(queue, song);
     startProgressUpdates(guildId);
   });
-  distube.on("queue.finished", async event => {
-    const channel = textChannels.get(event.guildId);
+  distube.on("finish", async queue => {
+    const guildId = queue.id || queue.guild?.id;
+    const channel = textChannels.get(guildId);
     if (channel) await channel.send("คิวเพลงหมดแล้วครับ ON KING กำลังกลับห้องเสียงประจำให้แล้ว 👑").catch(() => {});
   });
-  distube.on("queue.deleted", async event => {
-    const guildId = event.guildId;
-    if (event.reason === "finished") {
-      const queue = event.queue;
-      if (queue?.voice?.channelId) await setVoiceChannelSongStatus(client, queue.voice.channelId, null);
-      await closeControlMessage(guildId, "คิวเพลงหมดแล้วครับ 👑");
+  distube.on("deleteQueue", async queue => {
+    const guildId = queue.id || queue.guild?.id;
+    if (queue.songs?.length) return;
+    const channelId = queue.voiceChannel?.id || queue.voiceChannelId;
+    if (channelId) await setVoiceChannelSongStatus(client, channelId, null);
+    await closeControlMessage(guildId, "คิวเพลงหมดแล้วครับ 👑");
+    if (!switchingGuilds.has(guildId) && !finishingGuilds.has(guildId)) {
       textChannels.delete(guildId);
-      if (!switchingGuilds.has(guildId) && !finishingGuilds.has(guildId)) {
-        await require("./voice-presence").clearTemporaryVoiceChannel(client, guildId).catch(() => {});
-      }
-    }
-    if (event.reason === "stop" || event.reason === "leave" || event.reason === "failed") {
-      await closeControlMessage(guildId, "⏹️ หยุดเพลงแล้วครับ");
-      if (!switchingGuilds.has(guildId) && !finishingGuilds.has(guildId) && event.reason !== "failed") {
-        textChannels.delete(guildId);
-      }
+      await require("./voice-presence").clearTemporaryVoiceChannel(client, guildId).catch(() => {});
     }
   });
-  distube.on("queue.item.failed", event => {
-    console.error("ON KING MUSIC track failed:", event.item?.song?.name, event.error?.message || event.error);
-    const channel = textChannels.get(event.guildId);
-    if (channel) channel.send("เพลงนี้เล่นไม่ได้ครับ กำลังข้ามไปเพลงถัดไป 👑").catch(() => {});
+  distube.on("error", (channel, error) => {
+    console.error("ON KING MUSIC playback error:", error?.message || error);
+    if (channel?.send) channel.send("เพลงนี้เล่นไม่ได้ครับ กรุณาลองค้นหาชื่อเพลงหรือใช้ลิงก์อื่นครับ").catch(() => {});
   });
-  distube.on("queue.error", event => console.error("ON KING MUSIC queue error:", event));
-  distube.on("voice.disconnected", event => console.warn("ON KING MUSIC voice disconnected:", event.guildId, event.reason));
   initialized = true;
-  console.log("ON KING MUSIC: Node.js / DisTube native playback engine initialized (YouTube + Spotify)");
+  console.log("ON KING MUSIC: Node.js DisTube engine initialized (YouTube + Spotify, FFmpeg local)");
   return true;
 }
 
@@ -274,13 +261,13 @@ async function playRequest(guild, member, voiceChannel, query, textChannel, clie
     throw new Error("บอทต้องมีสิทธิ์ View Channel, Connect และ Speak ในห้องเสียงครับ");
   }
 
-  const current = distube.getQueue(guild.id);
-  const moving = Boolean(current?.voice?.channelId && current.voice.channelId !== voiceChannel.id);
+  const existing = distube.getQueue(guild.id);
+  const moving = Boolean(existing?.voiceChannel?.id && existing.voiceChannel.id !== voiceChannel.id);
   if (moving) {
     switchingGuilds.add(guild.id);
-    const oldChannelId = current.voice.channelId;
+    const oldChannelId = existing.voiceChannel.id;
     await setVoiceChannelSongStatus(client, oldChannelId, null);
-    await current.stop();
+    await existing.stop();
     await require("./voice-presence").setTemporaryVoiceChannel(client, guild.id, voiceChannel.id);
     switchingGuilds.delete(guild.id);
   } else {
@@ -289,25 +276,20 @@ async function playRequest(guild, member, voiceChannel, query, textChannel, clie
 
   textChannels.set(guild.id, textChannel);
   try {
-    const result = await distube.play(voiceChannel, query, {
-      metadata: { textChannelId: textChannel.id, requesterId: member.id }
-    });
+    const queue = await distube.play(voiceChannel, query, { member, textChannel });
     const state = getState(guild.id);
-    if (result.queue?.voice && result.queue.voice.volume !== state.volume) {
-      await result.queue.voice.setVolume(state.volume);
-    }
-    const added = result.items || [];
-    const names = added.slice(0, 3).map(item => item.song?.name || "เพลง").join("\n");
-    const message = new EmbedBuilder().setColor(0xD4AF37)
+    if (queue && queue.volume !== state.volume) await queue.setVolume(state.volume);
+    const songs = queue?.songs || [];
+    const added = moving ? 1 : Math.max(1, songs.length);
+    const embed = new EmbedBuilder().setColor(0xD4AF37)
       .setTitle(moving ? "🎵 เปลี่ยนห้องและเริ่มเพลงล่าสุดแล้ว" : "🎵 เพิ่มเพลงเข้าคิวแล้ว")
-      .setDescription(names || "เพิ่มเพลงเรียบร้อยแล้ว")
+      .setDescription("**" + (songs[0]?.name || query) + "**")
       .addFields(
         { name: "ผู้ฝากเพลง", value: member.toString(), inline: true },
-        { name: "จำนวนที่เพิ่ม", value: String(added.length) + " เพลง", inline: true }
+        { name: "สถานะห้องเสียง", value: moving ? "หยุดเพลงเดิม ล้างคิวเดิม และย้ายตามผู้ฝากล่าสุดแล้วครับ 👑" : "เพิ่มรายการเข้าคิวเรียบร้อยครับ", inline: false }
       );
-    if (moving) message.addFields({ name: "สถานะห้องเสียง", value: "ผู้ฝากล่าสุดอยู่คนละห้อง บอทหยุดเพลงเดิม ล้างคิวเดิม และย้ายมาเปิดเพลงของคุณแล้วครับ 👑" });
-    await textChannel.send({ embeds: [message], allowedMentions: { repliedUser: false } }).catch(() => {});
-    return added.length;
+    await textChannel.send({ embeds: [embed], allowedMentions: { repliedUser: false } }).catch(() => {});
+    return added;
   } catch (error) {
     console.error("ON KING MUSIC play request:", error);
     throw error;
@@ -361,9 +343,8 @@ async function handleCommand(i, client) {
     }
     await i.deferReply();
     try {
-      const query = i.options.getString("query", true).trim();
-      const added = await playRequest(guild, member, voice, query, i.channel, client);
-      await i.editReply("เพิ่มเพลง " + added + " เพลงเข้าคิวแล้วครับ 👑");
+      const added = await playRequest(guild, member, voice, i.options.getString("query", true).trim(), i.channel, client);
+      await i.editReply("เพิ่มเพลง " + added + " รายการเข้าคิวแล้วครับ 👑");
     } catch (error) {
       await i.editReply("เล่นเพลงไม่สำเร็จ: " + String(error.message || error).slice(0, 500)).catch(() => {});
     }
@@ -373,24 +354,18 @@ async function handleCommand(i, client) {
   const queue = distube.getQueue(guild.id);
   const state = getState(guild.id);
   if (name === "pause") {
-    if (queue?.current && queue.status === "playing") {
-      await queue.pause();
-      await i.reply("พักเพลงแล้วครับ");
-    } else await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true });
+    if (queue?.playing) { await queue.pause(); await i.reply("พักเพลงแล้วครับ"); }
+    else await i.reply({ content: "ไม่มีเพลงกำลังเล่นครับ", ephemeral: true });
     return true;
   }
   if (name === "resume") {
-    if (queue?.current && queue.status === "paused") {
-      await queue.resume();
-      await i.reply("เล่นเพลงต่อแล้วครับ");
-    } else await i.reply({ content: "ไม่มีเพลงให้เล่นต่อครับ", ephemeral: true });
+    if (queue?.paused) { await queue.resume(); await i.reply("เล่นเพลงต่อแล้วครับ"); }
+    else await i.reply({ content: "ไม่มีเพลงให้เล่นต่อครับ", ephemeral: true });
     return true;
   }
   if (name === "skip") {
-    if (queue?.current) {
-      await queue.skip();
-      await i.reply("ข้ามเพลงแล้วครับ");
-    } else await i.reply({ content: "ไม่มีเพลงให้ข้ามครับ", ephemeral: true });
+    if (queue?.playing) { await queue.skip(); await i.reply("ข้ามเพลงแล้วครับ"); }
+    else await i.reply({ content: "ไม่มีเพลงให้ข้ามครับ", ephemeral: true });
     return true;
   }
   if (name === "queue") {
@@ -399,7 +374,7 @@ async function handleCommand(i, client) {
   }
   if (name === "volume") {
     state.volume = i.options.getInteger("level", true);
-    if (queue?.voice) await queue.voice.setVolume(state.volume);
+    if (queue) await queue.setVolume(state.volume);
     saveMusicData();
     await i.reply("ปรับเสียงเป็น " + state.volume + "% แล้วครับ");
     return true;
@@ -418,7 +393,7 @@ async function handleInteraction(i, client) {
   if (i.isStringSelectMenu() && i.customId === "okm:menu") {
     const action = i.values[0];
     const queue = distube?.getQueue(i.guildId);
-    const item = queue?.current;
+    const song = currentSong(queue);
     if (action === "favorite_list") {
       const list = favoriteList(i.guildId, i.user.id);
       const description = list.length ? list.slice(0, 20).map((x, n) => (n + 1) + ". **" + x.title + "**").join("\n") : "ยังไม่มีเพลงโปรดครับ";
@@ -434,13 +409,11 @@ async function handleInteraction(i, client) {
       let added = 0;
       for (const savedTrack of saved.slice(0, 25)) {
         try {
-          const result = await distube.play(member.voice.channel, savedTrack.url || savedTrack.title, {
-            metadata: { textChannelId: i.channelId, requesterId: i.user.id }
-          });
-          added += result.items.length;
+          await distube.play(member.voice.channel, savedTrack.url || savedTrack.title, { member, textChannel: i.channel });
+          added += 1;
         } catch (error) { console.warn("ON KING MUSIC favorite:", error.message); }
       }
-      await i.editReply(added ? "▶️ เพิ่มเพลงโปรด " + added + " เพลงเข้าคิวแล้วครับ" : "ไม่สามารถโหลดเพลงโปรดได้ครับ");
+      await i.editReply(added ? "▶️ เพิ่มเพลงโปรด " + added + " รายการเข้าคิวแล้วครับ" : "ไม่สามารถโหลดเพลงโปรดได้ครับ");
       return true;
     }
     if (action === "stats") {
@@ -449,21 +422,22 @@ async function handleInteraction(i, client) {
       await i.reply({ content: "🏆 **เพลงยอดนิยมของเซิร์ฟเวอร์**\n" + description, ephemeral: true });
       return true;
     }
-    if (!queue || !item) {
+    if (!queue || !song) {
       await i.reply({ content: "ตอนนี้ไม่มีเพลงกำลังเล่นครับ", ephemeral: true });
       return true;
     }
     const member = await i.guild.members.fetch(i.user.id).catch(() => null);
-    if (!member?.voice?.channelId || member.voice.channelId !== queue.voice?.channelId) {
+    const voiceId = queue.voiceChannel?.id || queue.voiceChannelId;
+    if (!member?.voice?.channelId || member.voice.channelId !== voiceId) {
       await i.reply({ content: "กรุณาอยู่ในห้องเสียงเดียวกับบอทก่อนใช้เมนูนี้ครับ", ephemeral: true });
       return true;
     }
     if (action === "lyrics") {
       await i.deferReply({ ephemeral: true });
       try {
-        const lyric = await lookupLyrics(item);
+        const lyric = await lookupLyrics(song);
         if (!lyric) return i.editReply("ไม่พบเนื้อเพลงนี้ครับ");
-        await i.editReply("🎤 **" + (lyric.trackName || item.song.name) + " — " + (lyric.artistName || "") + "**\n" + String(lyric.plainLyrics || lyric.syncedLyrics).slice(0, 3800));
+        await i.editReply("🎤 **" + (lyric.trackName || song.name) + " — " + (lyric.artistName || "") + "**\n" + String(lyric.plainLyrics || lyric.syncedLyrics).slice(0, 3800));
       } catch (error) { await i.editReply("ค้นหาเนื้อเพลงไม่สำเร็จ: " + error.message); }
       return true;
     }
@@ -473,14 +447,13 @@ async function handleInteraction(i, client) {
       return true;
     }
     if (action.startsWith("repeat_")) {
-      const mode = action === "repeat_track" ? "song" : action === "repeat_queue" ? "queue" : "off";
-      queue.setRepeat(mode);
-      await i.reply({ content: "ตั้งค่าเล่นซ้ำเป็น **" + (mode === "song" ? "เพลงนี้" : mode === "queue" ? "ทั้งคิว" : "ปิด") + "** แล้วครับ", ephemeral: true });
+      const mode = action === "repeat_track" ? RepeatMode.SONG : action === "repeat_queue" ? RepeatMode.QUEUE : RepeatMode.DISABLED;
+      await queue.setRepeatMode(mode);
+      await i.reply({ content: "ตั้งค่าเล่นซ้ำเรียบร้อยแล้วครับ 👑", ephemeral: true });
       return true;
     }
     if (action === "favorite_save") {
       const list = favoriteList(i.guildId, i.user.id);
-      const song = item.song || {};
       const key = song.url || song.name;
       if (!list.some(x => x.key === key)) {
         list.push({ key, title: song.name || "ไม่ทราบชื่อเพลง", url: song.url || null });
@@ -498,16 +471,17 @@ async function handleInteraction(i, client) {
     return true;
   }
   const member = await i.guild.members.fetch(i.user.id).catch(() => null);
-  if (!member?.voice?.channelId || member.voice.channelId !== queue.voice?.channelId) {
+  const voiceId = queue.voiceChannel?.id || queue.voiceChannelId;
+  if (!member?.voice?.channelId || member.voice.channelId !== voiceId) {
     await i.reply({ content: "กรุณาอยู่ในห้องเสียงเดียวกับบอทก่อนใช้ปุ่มควบคุมเพลงครับ", ephemeral: true });
     return true;
   }
   const action = i.customId.slice(4);
   const state = getState(i.guildId);
   if (action === "toggle") {
-    if (queue.status === "paused") await queue.resume();
+    if (queue.paused) await queue.resume();
     else await queue.pause();
-    await i.update({ components: controlButtons(queue, i.guildId) });
+    await i.update({ components: controlButtons(queue) });
     return true;
   }
   if (action === "skip") {
@@ -516,10 +490,10 @@ async function handleInteraction(i, client) {
     return true;
   }
   if (action === "vol_down" || action === "vol_up") {
-    state.volume = Math.max(0, Math.min(100, (queue.voice?.volume ?? state.volume) + (action === "vol_up" ? 10 : -10)));
-    await queue.voice.setVolume(state.volume);
+    state.volume = Math.max(0, Math.min(100, (queue.volume ?? state.volume) + (action === "vol_up" ? 10 : -10)));
+    await queue.setVolume(state.volume);
     saveMusicData();
-    await i.update({ embeds: [nowPlayingEmbed(queue.current, queue, i.guildId)], components: controlButtons(queue, i.guildId) });
+    await i.update({ embeds: [nowPlayingEmbed(currentSong(queue), queue, i.guildId)], components: controlButtons(queue) });
     return true;
   }
   if (action === "queue") {
@@ -549,7 +523,7 @@ async function processMusicRequest(message, client) {
   }
   try {
     const added = await playRequest(message.guild, member, voice, query, message.channel, client);
-    await message.reply("เพิ่มเพลง " + added + " เพลงเข้าคิวแล้วครับ 👑").catch(() => {});
+    await message.reply("เพิ่มเพลง " + added + " รายการเข้าคิวแล้วครับ 👑").catch(() => {});
   } catch (error) {
     console.error("ON KING MUSIC request error:", error);
     await message.reply("เพิ่มเพลงไม่สำเร็จครับ: " + String(error.message || error).slice(0, 500)).catch(() => {});
@@ -568,8 +542,6 @@ async function handleMessage(message, client) {
 }
 
 async function handleVoiceStateUpdate() {
-  // DisTube owns voice state tracking and moves the connection when a new
-  // request is submitted from a different room.
   return false;
 }
 
