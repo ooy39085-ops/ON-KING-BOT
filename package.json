@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check dashboard-api.js && node --check voice-presence.js && node --check cupid.js && node --check card-renderer.js && node -e \"const c=require('./cupid'); if (!Array.isArray(c.commands) || typeof c.handle !== 'function' || typeof c.restore !== 'function') process.exit(1); console.log('CUPID module load OK; commands:', c.commands.map(x => x.name).join(', '))\""
+    "check": "node --check index.js && node --check music.js && node --check arthur-ai.js && node --check dashboard-api.js && node --check voice-presence.js && node --check cupid.js && node --check card-renderer.js && node -e \"const c=require('./cupid'); if (!Array.isArray(c.commands) || typeof c.handle !== 'function' || typeof c.restore !== 'function') process.exit(1); console.log('CUPID module load OK; commands:', c.commands.map(x => x.name).join(', '))\""
   },
   "engines": {
     "node": ">=20"
@@ -14,6 +14,7 @@
     "discord.js": "^14.22.1",
     "@discordjs/voice": "^0.18.0",
     "@supabase/supabase-js": "^2",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "lavalink-client": "^2.3.6"
   }
 }
