@@ -989,6 +989,11 @@ client.on(Events.ChannelDelete, (channel) => {
 
 client.on(Events.MessageCreate, async (message) => {
   try {
+    await music.handleMessage(message, client);
+  } catch (error) {
+    console.error("ON KING MUSIC request handler error:", error);
+  }
+  try {
     await arthurAI.handleMessage(message);
   } catch (error) {
     console.error("ARTHUR message handler error:", error);
