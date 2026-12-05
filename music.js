@@ -123,6 +123,9 @@ async function initialize(client) {
       console.error("ON KING MUSIC track error:", payload?.exception || payload);
     });
     manager.on("queueEnd", async player => {
+      // Ignore late events from a player that has already been replaced by a
+      // newer request in another voice room.
+      if (manager?.getPlayer(player.guildId) !== player) return;
       // Keep the text channel reference before finish() clears per-guild state.
       const channel = textChannels.get(player.guildId);
       await finish(player.guildId, client, false);
@@ -823,7 +826,7 @@ async function processMusicRequest(message, client) {
     }
 
     for (const track of freshTracks) await player.queue.add(track);
-    if (!player.playing && !player.queue?.current) await player.play();
+    if (!player.queue?.current) await player.play();
 
     const first = freshTracks[0];
     const info = first.info || {};
