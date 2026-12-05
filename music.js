@@ -747,43 +747,59 @@ async function handleMessage(message, client) {
     }
 
     const existing = manager.getPlayer(message.guild.id);
-    if (existing?.voiceChannelId && existing.voiceChannelId !== voiceChannel.id) {
-      const currentChannel = await message.guild.channels.fetch(existing.voiceChannelId).catch(() => null);
-      const currentHumans = [...(currentChannel?.members?.values() || [])]
-        .filter(currentMember => !currentMember.user?.bot);
-      if (currentHumans.length > 0) {
-        // Keep playing in the occupied room; remember the latest requested destination.
-        pendingVoiceTargets.set(message.guild.id, voiceChannel.id);
-      } else {
-        await movePlayerToVoiceChannel(client, message.guild.id, existing, voiceChannel.id);
-        switchedVoice = true;
-      }
-    } else {
-      pendingVoiceTargets.delete(message.guild.id);
-    }
+    const movingToRequester = Boolean(existing?.voiceChannelId && existing.voiceChannelId !== voiceChannel.id);
 
-    if (!existing) {
+    // Resolve the requested track BEFORE interrupting the current session.
+    // If search fails, the current song and queue remain untouched.
+    let searchPlayer = existing;
+    if (searchPlayer) await searchPlayer.connect();
+    else {
       await require("./voice-presence").setTemporaryVoiceChannel(client, message.guild.id, voiceChannel.id);
       switchedVoice = true;
+      searchPlayer = manager.createPlayer({
+        guildId: message.guild.id,
+        voiceChannelId: voiceChannel.id,
+        textChannelId: message.channelId,
+        selfDeaf: false,
+        selfMute: false,
+        volume: getState(message.guild.id).volume
+      });
+      createdPlayer = true;
+      await searchPlayer.connect();
     }
-    player = existing || manager.createPlayer({
-      guildId: message.guild.id,
-      voiceChannelId: voiceChannel.id,
-      textChannelId: message.channelId,
-      selfDeaf: false,
-      selfMute: false,
-      volume: getState(message.guild.id).volume
-    });
-    createdPlayer = !existing;
-    textChannels.set(message.guild.id, message.channel);
-    await player.connect();
 
-    const loaded = await loadTracks(player, query, message.author);
+    const loaded = await loadTracks(searchPlayer, query, message.author);
     const requestedTracks = loaded.isPlaylist ? loaded.tracks.slice(0, 25) : loaded.tracks.slice(0, 1);
     if (!requestedTracks.length) throw new Error("ไม่พบเพลงที่ต้องการครับ");
 
-    const queued = player.queue?.tracks || [];
-    const current = player.queue?.current;
+    // A request from another voice room takes priority: stop the old session,
+    // discard its remaining queue, and start a fresh player in the latest
+    // requester's room. Requests from the same room are appended normally.
+    if (movingToRequester) {
+      pendingVoiceTargets.delete(message.guild.id);
+      await setVoiceChannelSongStatus(client, existing.voiceChannelId, null);
+      await existing.destroy();
+      manager.deletePlayer(message.guild.id);
+      await require("./voice-presence").setTemporaryVoiceChannel(client, message.guild.id, voiceChannel.id);
+      switchedVoice = true;
+      player = manager.createPlayer({
+        guildId: message.guild.id,
+        voiceChannelId: voiceChannel.id,
+        textChannelId: message.channelId,
+        selfDeaf: false,
+        selfMute: false,
+        volume: getState(message.guild.id).volume
+      });
+      createdPlayer = true;
+      await player.connect();
+    } else {
+      player = searchPlayer;
+    }
+
+    textChannels.set(message.guild.id, message.channel);
+
+    const queued = movingToRequester ? [] : (player.queue?.tracks || []);
+    const current = movingToRequester ? null : player.queue?.current;
     const existingKeys = new Set([current, ...queued].filter(Boolean).map(track => {
       const info = track.info || {};
       return info.uri || info.identifier || info.title;
@@ -805,22 +821,21 @@ async function handleMessage(message, client) {
     }
 
     for (const track of freshTracks) await player.queue.add(track);
-    if (!player.playing) await player.play();
+    if (!player.playing && !player.queue?.current) await player.play();
 
     const first = freshTracks[0];
     const info = first.info || {};
     const embed = new EmbedBuilder()
       .setColor(0xD4AF37)
-      .setTitle("🎵 เพิ่มเพลงเข้าคิวแล้ว")
+      .setTitle(movingToRequester ? "🎵 เปลี่ยนห้องและเริ่มเพลงล่าสุดแล้ว" : "🎵 เพิ่มเพลงเข้าคิวแล้ว")
       .setDescription("**" + (info.title || "ไม่ทราบชื่อเพลง") + "**" + (info.uri ? "\\n" + info.uri : ""))
       .addFields(
         { name: "ผู้ฝากเพลง", value: message.author.toString(), inline: true },
         { name: "จำนวนที่เพิ่ม", value: String(freshTracks.length) + " เพลง", inline: true }
       )
       .setFooter({ text: "ON KING COMMUNITY • MUSIC REQUEST" });
-    const waitingForRoom = player.voiceChannelId !== voiceChannel.id;
-    if (waitingForRoom) {
-      embed.addFields({ name: "สถานะห้องเสียง", value: "มีสมาชิกใช้งานห้องเดิมอยู่ บอทจะย้ายเมื่อห้องเดิมว่างครับ", inline: false });
+    if (movingToRequester) {
+      embed.addFields({ name: "สถานะห้องเสียง", value: "ผู้ฝากล่าสุดอยู่คนละห้อง บอทหยุดเพลงเดิม ล้างคิวเดิม และย้ายมาเปิดเพลงของคุณแล้วครับ 👑", inline: false });
     }
     await message.reply({ embeds: [embed], allowedMentions: { repliedUser: false } }).catch(() => {});
     return true;
