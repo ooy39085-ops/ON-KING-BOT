@@ -56,7 +56,7 @@ const commands = [
 
 function nodeConfig() {
   const host = process.env.LAVALINK_HOST;
-  const password = process.env.LAVALINK_PASSWORD;
+  const password = process.env.LAVALINK_SERVER_PASSWORD;
   if (!host || !password) return null;
   const port = Number(process.env.LAVALINK_PORT || 2333);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("LAVALINK_PORT ไม่ถูกต้อง");
@@ -81,7 +81,7 @@ async function initialize(client) {
   initPromise = (async () => {
     const node = nodeConfig();
     if (!node) {
-      console.warn("ON KING MUSIC: ยังไม่ได้ตั้งค่า LAVALINK_HOST และ LAVALINK_PASSWORD — ระบบเพลงจะรอการเชื่อมต่อ Lavalink");
+      console.warn("ON KING MUSIC: ยังไม่ได้ตั้งค่า LAVALINK_HOST และ LAVALINK_SERVER_PASSWORD — ระบบเพลงจะรอการเชื่อมต่อ Lavalink");
       return false;
     }
     manager = new LavalinkManager({
