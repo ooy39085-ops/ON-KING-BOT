@@ -108,6 +108,11 @@ async function initialize(client) {
     manager.on("trackStart", async (player, track) => {
       if (manager?.getPlayer(player.guildId) !== player) return;
       const info = track?.info || {};
+      console.log("ON KING MUSIC: trackStart received", {
+        guildId: player.guildId,
+        voiceChannelId: player.voiceChannelId,
+        title: info.title || "unknown"
+      });
       const key = info.uri || info.identifier || info.title || "unknown";
       musicData.stats[player.guildId] ||= {};
       const item = musicData.stats[player.guildId][key] || { title: info.title || "ไม่ทราบชื่อเพลง", plays: 0 };
@@ -120,8 +125,27 @@ async function initialize(client) {
       await publishNowPlaying(player, track);
       startProgressUpdates(player);
     });
+    manager.on("trackStuck", (player, track, payload) => {
+      console.error("ON KING MUSIC track stuck:", {
+        guildId: player?.guildId,
+        title: track?.info?.title,
+        thresholdMs: payload?.thresholdMs,
+        cause: payload?.cause
+      });
+    });
     manager.on("trackError", (player, track, payload) => {
-      console.error("ON KING MUSIC track error:", payload?.exception || payload);
+      console.error("ON KING MUSIC track error:", {
+        guildId: player?.guildId,
+        title: track?.info?.title,
+        exception: payload?.exception || payload
+      });
+    });
+    manager.on("playerSocketClose", (player, payload) => {
+      console.error("ON KING MUSIC voice socket closed:", {
+        guildId: player?.guildId,
+        voiceChannelId: player?.voiceChannelId,
+        payload
+      });
     });
     manager.on("queueEnd", async player => {
       // Ignore late events from a player that has already been replaced by a
@@ -852,7 +876,33 @@ async function processMusicRequest(message, client) {
     }
 
     for (const track of freshTracks) await player.queue.add(track);
-    if (!player.queue?.current) await player.play();
+
+    // lavalink-client 2.x starts the queue when the player is not playing.
+    // queue.current may already be populated even when playback has stopped,
+    // so it must not be used as the playback guard.
+    if (!player.playing) {
+      console.log("ON KING MUSIC: starting queued track", {
+        guildId: message.guild.id,
+        voiceChannelId: player.voiceChannelId,
+        queueSize: player.queue?.tracks?.length || 0,
+        currentTrack: player.queue?.current?.info?.title || null,
+        playing: player.playing,
+        paused: player.paused,
+        nodeConnected: Boolean(player.node?.connected)
+      });
+      await player.play();
+      console.log("ON KING MUSIC: play command sent", {
+        guildId: message.guild.id,
+        playing: player.playing,
+        currentTrack: player.queue?.current?.info?.title || null
+      });
+    } else {
+      console.log("ON KING MUSIC: appended to active playback", {
+        guildId: message.guild.id,
+        currentTrack: player.queue?.current?.info?.title || null,
+        queueSize: player.queue?.tracks?.length || 0
+      });
+    }
 
     const first = freshTracks[0];
     const info = first.info || {};
