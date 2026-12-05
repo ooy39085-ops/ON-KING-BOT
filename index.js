@@ -19,6 +19,7 @@ const {
 
 const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-presence");
 const { startDashboardApi } = require("./dashboard-api");
+const { attachAuditCenter } = require("./audit-center");
 const cupid = require("./cupid");
 const music = require("./music");
 const { createArthurAI } = require("./arthur-ai");
@@ -47,6 +48,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
 const arthurAI = createArthurAI();
+attachAuditCenter(client);
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
