@@ -941,6 +941,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+  try {
+    await music.handleVoiceStateUpdate(oldState, newState, client);
+  } catch (error) {
+    console.error("ON KING MUSIC voice-state handler error:", error);
+  }
+
   if (oldState.channelId && !newState.channelId) {
     const queued = await removeFromQueue(oldState.guild.id, oldState.id);
     if (queued) {

@@ -28,6 +28,8 @@ function favoriteList(guildId, userId) {
 
 const queues = new Map();
 const textChannels = new Map();
+// Latest requested destination while the current voice room is still occupied.
+const pendingVoiceTargets = new Map();
 const controlMessages = new Map();
 const progressTimers = new Map();
 let manager = null;
@@ -376,6 +378,7 @@ async function loadTracks(player, query, requester) {
 }
 
 async function finish(guildId, client, sendNotice = true) {
+  pendingVoiceTargets.delete(guildId);
   if (progressTimers.has(guildId)) {
     clearInterval(progressTimers.get(guildId));
     progressTimers.delete(guildId);
@@ -638,6 +641,82 @@ async function handleInteraction(i, client) {
   return true;
 }
 
+async function movePlayerToVoiceChannel(client, guildId, player, targetChannelId) {
+  const oldChannelId = player?.voiceChannelId;
+  if (!player || !targetChannelId || oldChannelId === targetChannelId) return false;
+
+  const guild = client.guilds.cache.get(guildId);
+  const target = guild
+    ? await guild.channels.fetch(targetChannelId).catch(() => null)
+    : null;
+  if (!target || !target.isVoiceBased()) {
+    pendingVoiceTargets.delete(guildId);
+    return false;
+  }
+
+  const me = await guild.members.fetchMe();
+  if (!target.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) {
+    throw new Error("บอทไม่มีสิทธิ์เข้าห้องเสียงปลายทางครับ");
+  }
+
+  const voicePresence = require("./voice-presence");
+  await voicePresence.setTemporaryVoiceChannel(client, guildId, target.id);
+  try {
+    await player.changeVoiceState({ voiceChannelId: target.id });
+    pendingVoiceTargets.delete(guildId);
+    return true;
+  } catch (error) {
+    if (oldChannelId) {
+      await voicePresence.setTemporaryVoiceChannel(client, guildId, oldChannelId).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+async function handleVoiceStateUpdate(oldState, newState, client) {
+  if (!oldState?.guild || !oldState.channelId || oldState.channelId === newState.channelId) return false;
+
+  const guildId = oldState.guild.id;
+  const player = manager?.getPlayer(guildId);
+  if (!player || player.voiceChannelId !== oldState.channelId) return false;
+
+  // Only move after every human has left the room the bot is currently using.
+  const remainingHumans = [...(oldState.channel?.members?.values() || [])]
+    .filter(member => !member.user?.bot);
+  if (remainingHumans.length > 0) return false;
+
+  const targetId = pendingVoiceTargets.get(guildId);
+  if (!targetId || targetId === player.voiceChannelId) return false;
+
+  const guild = oldState.guild;
+  const target = await guild.channels.fetch(targetId).catch(() => null);
+  if (!target || !target.isVoiceBased()) {
+    pendingVoiceTargets.delete(guildId);
+    return false;
+  }
+
+  // Do not move to a room that the requesting member has already left.
+  const targetHasMembers = [...target.members.values()].some(member => !member.user?.bot);
+  if (!targetHasMembers) {
+    pendingVoiceTargets.delete(guildId);
+    return false;
+  }
+
+  try {
+    const moved = await movePlayerToVoiceChannel(client, guildId, player, target.id);
+    if (moved) {
+      const noticeChannel = textChannels.get(guildId);
+      if (noticeChannel) {
+        await noticeChannel.send("👑 ห้องเดิมไม่มีสมาชิกแล้ว ON KING MUSIC ย้ายไปยังห้องเสียงที่มีคนฝากเพลงล่าสุดเรียบร้อยครับ").catch(() => {});
+      }
+    }
+    return moved;
+  } catch (error) {
+    console.error("ON KING MUSIC auto voice move failed:", error);
+    return false;
+  }
+}
+
 async function handleMessage(message, client) {
   if (!message?.guild || message.author?.bot) return false;
   const config = musicData.settings?.[message.guild.id];
@@ -655,25 +734,38 @@ async function handleMessage(message, client) {
       return true;
     }
 
-    const voiceChannel = await message.guild.channels.fetch(config.voiceChannelId).catch(() => null);
+    const member = await message.guild.members.fetch(message.author.id).catch(() => null);
+    const voiceChannel = member?.voice?.channel;
     if (!voiceChannel || !voiceChannel.isVoiceBased()) {
-      await message.reply("ห้องเสียงที่ตั้งค่าไว้ไม่พบแล้วครับ ให้แอดมินใช้ /music-setup ตั้งค่าใหม่").catch(() => {});
+      await message.reply("ก่อนฝากเพลง กรุณาเข้าห้องเสียงที่ต้องการฟังเพลงก่อนนะครับ 👑").catch(() => {});
       return true;
     }
     const me = await message.guild.members.fetchMe();
     if (!voiceChannel.permissionsFor(me)?.has(["ViewChannel", "Connect", "Speak"])) {
-      await message.reply("บอทยังไม่มีสิทธิ์เข้าหรือพูดในห้องเสียงที่ตั้งค่าไว้ครับ").catch(() => {});
+      await message.reply("บอทยังไม่มีสิทธิ์เข้าหรือพูดในห้องเสียงของคุณครับ").catch(() => {});
       return true;
     }
 
     const existing = manager.getPlayer(message.guild.id);
     if (existing?.voiceChannelId && existing.voiceChannelId !== voiceChannel.id) {
-      await message.reply("ตอนนี้บอทกำลังเล่นเพลงในห้องเสียงอื่นอยู่ครับ กรุณาหยุดเพลงเดิมก่อน").catch(() => {});
-      return true;
+      const currentChannel = await message.guild.channels.fetch(existing.voiceChannelId).catch(() => null);
+      const currentHumans = [...(currentChannel?.members?.values() || [])]
+        .filter(currentMember => !currentMember.user?.bot);
+      if (currentHumans.length > 0) {
+        // Keep playing in the occupied room; remember the latest requested destination.
+        pendingVoiceTargets.set(message.guild.id, voiceChannel.id);
+      } else {
+        await movePlayerToVoiceChannel(client, message.guild.id, existing, voiceChannel.id);
+        switchedVoice = true;
+      }
+    } else {
+      pendingVoiceTargets.delete(message.guild.id);
     }
 
-    await require("./voice-presence").setTemporaryVoiceChannel(client, message.guild.id, voiceChannel.id);
-    switchedVoice = true;
+    if (!existing) {
+      await require("./voice-presence").setTemporaryVoiceChannel(client, message.guild.id, voiceChannel.id);
+      switchedVoice = true;
+    }
     player = existing || manager.createPlayer({
       guildId: message.guild.id,
       voiceChannelId: voiceChannel.id,
@@ -726,6 +818,10 @@ async function handleMessage(message, client) {
         { name: "จำนวนที่เพิ่ม", value: String(freshTracks.length) + " เพลง", inline: true }
       )
       .setFooter({ text: "ON KING COMMUNITY • MUSIC REQUEST" });
+    const waitingForRoom = player.voiceChannelId !== voiceChannel.id;
+    if (waitingForRoom) {
+      embed.addFields({ name: "สถานะห้องเสียง", value: "มีสมาชิกใช้งานห้องเดิมอยู่ บอทจะย้ายเมื่อห้องเดิมว่างครับ", inline: false });
+    }
     await message.reply({ embeds: [embed], allowedMentions: { repliedUser: false } }).catch(() => {});
     return true;
   } catch (error) {
@@ -746,4 +842,4 @@ async function handleMessage(message, client) {
   }
 }
 
-module.exports = { commands, initialize, sendRawData, handleInteraction, handleMessage };
+module.exports = { commands, initialize, sendRawData, handleInteraction, handleMessage, handleVoiceStateUpdate };
