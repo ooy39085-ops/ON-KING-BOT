@@ -277,6 +277,7 @@ async function playRequest(guild, member, voiceChannel, query, textChannel, clie
   try {
     const beforeCount = moving ? 0 : (existing?.songs?.length || 0);
     const queue = await distube.play(voiceChannel, query, { member, textChannel });
+    if (!queue || queue === true) throw new Error("ระบบเพลงสร้างคิวไม่สำเร็จ กรุณาลองใหม่อีกครั้งครับ");
     const state = getState(guild.id);
     if (queue && queue.volume !== state.volume) await queue.setVolume(state.volume);
     const songs = queue?.songs || [];
