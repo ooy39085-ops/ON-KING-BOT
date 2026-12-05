@@ -200,7 +200,7 @@ async function finish(guildId, client, sendNotice = true) {
   if (sendNotice) console.log("ON KING MUSIC: stopped and restored permanent voice for", guildId);
 }
 
-function initialize(client) {
+async function initialize(client) {
   if (initialized) return true;
   distube = new DisTube(client, {
     plugins: [new SpotifyPlugin(), new YouTubePlugin()],
@@ -234,7 +234,6 @@ function initialize(client) {
   });
   distube.on("deleteQueue", async queue => {
     const guildId = queue.id || queue.guild?.id;
-    if (queue.songs?.length) return;
     const channelId = queue.voiceChannel?.id || queue.voiceChannelId;
     if (channelId) await setVoiceChannelSongStatus(client, channelId, null);
     await closeControlMessage(guildId, "คิวเพลงหมดแล้วครับ 👑");
@@ -276,11 +275,14 @@ async function playRequest(guild, member, voiceChannel, query, textChannel, clie
 
   textChannels.set(guild.id, textChannel);
   try {
+    const beforeCount = moving ? 0 : (existing?.songs?.length || 0);
     const queue = await distube.play(voiceChannel, query, { member, textChannel });
     const state = getState(guild.id);
     if (queue && queue.volume !== state.volume) await queue.setVolume(state.volume);
     const songs = queue?.songs || [];
-    const added = moving ? 1 : Math.max(1, songs.length);
+    // Keep the existing safety cap: one current track plus at most 99 waiting.
+    if (songs.length > 100) songs.splice(100);
+    const added = Math.max(1, Math.min(100, songs.length - beforeCount));
     const embed = new EmbedBuilder().setColor(0xD4AF37)
       .setTitle(moving ? "🎵 เปลี่ยนห้องและเริ่มเพลงล่าสุดแล้ว" : "🎵 เพิ่มเพลงเข้าคิวแล้ว")
       .setDescription("**" + (songs[0]?.name || query) + "**")
@@ -442,7 +444,7 @@ async function handleInteraction(i, client) {
       return true;
     }
     if (action === "shuffle") {
-      queue.shuffle();
+      await queue.shuffle();
       await i.reply({ content: "🔀 สุ่มลำดับเพลงในคิวแล้วครับ", ephemeral: true });
       return true;
     }
