@@ -288,7 +288,7 @@ async function handleRequest(request, response, client) {
         if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") return sendJson(response, 400, { error: "ห้องที่เลือกสำหรับ " + key + " ไม่ถูกต้อง" }, allowedOrigin);
         const me = guild.members.me;
         const permissions = me && channel.permissionsFor(me);
-        if (!permissions || !permissions.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return sendJson(response, 400, { error: "บอทไม่มีสิทธิ์ดูห้อง ส่งข้อความ หรือฝัง Embed ในห้องที่เลือก" }, allowedOrigin);
+        if (!permissions || !permissions.has(["ViewChannel", "SendMessages", "EmbedLinks"])) return sendJson(response, 400, { error: "บอทไม่มีสิทธิ์ดูห้อง ส่งข้อความ หรือฝัง Embed ในห้องที่เลือก" }, allowedOrigin);
       }
       const settings = saveAuditSettings(guild.id, body.settings);
       return sendJson(response, 200, { ok: true, settings, message: "บันทึกห้อง ON KING AUDIT CENTER เรียบร้อยแล้ว" }, allowedOrigin);
