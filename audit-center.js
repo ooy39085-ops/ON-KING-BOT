@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { EmbedBuilder, Events, PermissionFlagsBits } = require("discord.js");
+const { EmbedBuilder, Events, PermissionFlagsBits, AuditLogEvent } = require("discord.js");
 const CONFIG_PATH = path.join(process.cwd(), "on-king-audit-settings.json");
 const AUDIT_KEYS = ["voiceJoinLeave","voiceMove","voiceStatus","voiceMedia","chat","channels","permissions"];
 
@@ -116,6 +116,19 @@ function attachAuditCenter(client) {
     if (before.parentId !== after.parentId) changes.push("หมวดหมู่: " + (before.parentId || "ไม่มี") + " → " + (after.parentId || "ไม่มี"));
     if (before.topic !== after.topic) changes.push("มีการเปลี่ยนคำอธิบายห้อง");
     if (changes.length) return sendLog(after.guild,"channels",createEmbed("⚙️ แก้ไขห้อง",changes.join("\n") + "\nผู้แก้ไข: ไม่ทราบจาก Gateway event",null));
+  });
+  client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
+    if (!guild || !entry.executor) return;
+    const actor = entry.executor;
+    const target = entry.target;
+    const targetText = target ? (target.tag || target.username || target.name || target.id || String(target)) : "ไม่ทราบเป้าหมาย";
+    if ([AuditLogEvent.MemberMove, AuditLogEvent.MemberDisconnect].includes(entry.action)) {
+      await sendLog(guild,"voiceMove",createEmbed("🛡️ ผู้ดูแลจัดการสมาชิกในห้องเสียง","ผู้ถูกกระทำ: " + targetText + "\\nรายละเอียด: " + (entry.reason || "ไม่มีเหตุผลระบุใน Audit Log"),actor,0x3498DB));
+    } else if ([AuditLogEvent.MemberRoleUpdate, AuditLogEvent.RoleCreate, AuditLogEvent.RoleDelete, AuditLogEvent.RoleUpdate, AuditLogEvent.MemberUpdate].includes(entry.action)) {
+      await sendLog(guild,"permissions",createEmbed("🛡️ ผู้ดูแลเปลี่ยนแปลงสมาชิก / ยศ","เป้าหมาย: " + targetText + "\\nรายละเอียด: " + (entry.reason || "ดูรายละเอียดเพิ่มเติมใน Discord Audit Log"),actor));
+    } else if ([AuditLogEvent.ChannelCreate, AuditLogEvent.ChannelDelete, AuditLogEvent.ChannelUpdate, AuditLogEvent.ChannelOverwriteCreate, AuditLogEvent.ChannelOverwriteUpdate, AuditLogEvent.ChannelOverwriteDelete].includes(entry.action)) {
+      await sendLog(guild,"channels",createEmbed("⚙️ ผู้ดูแลจัดการห้อง","เป้าหมาย: " + targetText + "\\nรายละเอียด: " + (entry.reason || "ดูรายละเอียดเพิ่มเติมใน Discord Audit Log"),actor));
+    }
   });
   client.on(Events.GuildMemberUpdate, (before, after) => {
     const added = after.roles.cache.filter(role => !before.roles.cache.has(role.id)).map(role => role.name);
