@@ -220,9 +220,17 @@ async function publishNowPlaying(player, track) {
   const payload = { embeds: [nowPlayingEmbed(track, state)], components: controlButtons(player, state) };
   const previous = controlMessages.get(player.guildId);
   try {
-    if (previous && previous.channelId === channel.id) await previous.edit(payload);
-    else controlMessages.set(player.guildId, await channel.send(payload));
-  } catch (error) { console.error("ON KING MUSIC control panel update failed:", error.message); }
+    // Post a fresh panel at the bottom whenever a new track starts.
+    // Send first, then remove the previous panel so a send failure never
+    // leaves the channel without its music controls.
+    const latest = await channel.send(payload);
+    controlMessages.set(player.guildId, latest);
+    if (previous) await previous.delete().catch(error =>
+      console.warn("ON KING MUSIC old control panel cleanup:", error?.message || error)
+    );
+  } catch (error) {
+    console.error("ON KING MUSIC control panel publish failed:", error.message);
+  }
 }
 
 async function refreshControlMessage(guildId, player) {
@@ -260,7 +268,7 @@ function nowPlayingEmbed(track, state, position = 0) {
     .setDescription("**[" + (info.title || "ไม่ทราบชื่อเพลง") + "](" + (info.uri || "https://discord.com") + ")**\nศิลปิน: " + (info.author || "ไม่ระบุ"))
     .setThumbnail(info.artworkUrl || null)
     .addFields(
-      { name: "ความคืบหน้า", value: bar + "\\n" + formatTime(position) + " / " + formatTime(duration), inline: false },
+      { name: "ความคืบหน้า", value: bar + "\n" + formatTime(position) + " / " + formatTime(duration), inline: false },
       { name: "เสียง", value: (state?.volume ?? 70) + "%", inline: true },
       { name: "แหล่งเพลง", value: info.sourceName || "ไม่ระบุ", inline: true }
     )
