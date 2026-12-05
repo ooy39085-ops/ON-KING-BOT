@@ -3,6 +3,7 @@ const path = require("node:path");
 const {
   Client,
   GatewayIntentBits,
+  Partials,
   ActivityType,
   Events,
   REST,
@@ -45,7 +46,8 @@ if (fs.existsSync(CONFIG_PATH)) {
 
 if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Hostrix");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  partials: [Partials.Message, Partials.Channel],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration]
 });
 const arthurAI = createArthurAI();
 attachAuditCenter(client);
