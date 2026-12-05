@@ -378,6 +378,7 @@ async function loadTracks(player, query, requester) {
 }
 
 async function finish(guildId, client, sendNotice = true) {
+  pendingVoiceTargets.delete(guildId);
   if (progressTimers.has(guildId)) {
     clearInterval(progressTimers.get(guildId));
     progressTimers.delete(guildId);
