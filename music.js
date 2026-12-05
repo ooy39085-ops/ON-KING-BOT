@@ -106,6 +106,7 @@ async function initialize(client) {
     manager.on("nodeConnect", node => console.log("ON KING MUSIC: Lavalink connected:", node.id));
     manager.on("nodeError", (node, error) => console.error("ON KING MUSIC Lavalink node error:", node.id, error));
     manager.on("trackStart", async (player, track) => {
+      if (manager?.getPlayer(player.guildId) !== player) return;
       const info = track?.info || {};
       const key = info.uri || info.identifier || info.title || "unknown";
       musicData.stats[player.guildId] ||= {};
@@ -177,12 +178,29 @@ async function setVoiceChannelSongStatus(client, channelId, title) {
 function startProgressUpdates(player) {
   const guildId = player.guildId;
   if (progressTimers.has(guildId)) clearInterval(progressTimers.get(guildId));
+
+  let updating = false;
   const timer = setInterval(async () => {
     const current = manager?.getPlayer(guildId);
     const message = controlMessages.get(guildId);
-    if (!current || !message || !current.queue?.current) return;
-    await message.edit({ embeds: [nowPlayingEmbed(current.queue.current, getState(guildId), current.position || 0)] }).catch(() => {});
-  }, 15000);
+    if (!current || current !== player || !message || !current.queue?.current || updating) return;
+
+    updating = true;
+    try {
+      const track = current.queue.current;
+      const position = Number(current.position || 0);
+      await message.edit({
+        embeds: [nowPlayingEmbed(track, getState(guildId), position)],
+        components: controlButtons(current, getState(guildId))
+      });
+    } catch (error) {
+      console.warn("ON KING MUSIC progress update failed:", error?.message || error);
+    } finally {
+      updating = false;
+    }
+  }, 10000);
+
+  if (typeof timer.unref === "function") timer.unref();
   progressTimers.set(guildId, timer);
 }
 
@@ -841,7 +859,7 @@ async function processMusicRequest(message, client) {
     const embed = new EmbedBuilder()
       .setColor(0xD4AF37)
       .setTitle(movingToRequester ? "🎵 เปลี่ยนห้องและเริ่มเพลงล่าสุดแล้ว" : "🎵 เพิ่มเพลงเข้าคิวแล้ว")
-      .setDescription("**" + (info.title || "ไม่ทราบชื่อเพลง") + "**" + (info.uri ? "\\n" + info.uri : ""))
+      .setDescription("**" + (info.title || "ไม่ทราบชื่อเพลง") + "**" + (info.uri ? "\n" + info.uri : ""))
       .addFields(
         { name: "ผู้ฝากเพลง", value: message.author.toString(), inline: true },
         { name: "จำนวนที่เพิ่ม", value: String(freshTracks.length) + " เพลง", inline: true }
