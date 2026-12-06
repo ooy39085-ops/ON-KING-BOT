@@ -4,6 +4,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
+const { getAuditSettings, saveAuditSettings, AUDIT_KEYS } = require("./audit-center");
 const CARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-card-settings.json");
 
 const PORT = Number(process.env.PORT || 8080);
@@ -268,6 +269,29 @@ async function handleRequest(request, response, client) {
         .map(channel => ({ id: channel.id, name: channel.name, type: channel.type, parentId: channel.parentId || null }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return sendJson(response, 200, { ok: true, channels }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/audit-settings") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      return sendJson(response, 200, { ok: true, guildId: guild.id, keys: AUDIT_KEYS, settings: getAuditSettings(guild.id) }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/audit-settings") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guild = getGuild(client, body.guildId);
+      if (!body.settings || typeof body.settings !== "object") return sendJson(response, 400, { error: "ไม่พบการตั้งค่า Audit Center" }, allowedOrigin);
+      for (const key of AUDIT_KEYS) {
+        const channelId = body.settings.channels?.[key];
+        if (!channelId) continue;
+        const channel = await guild.channels.fetch(String(channelId)).catch(() => null);
+        if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") return sendJson(response, 400, { error: "ห้องที่เลือกสำหรับ " + key + " ไม่ถูกต้อง" }, allowedOrigin);
+        const me = guild.members.me;
+        const permissions = me && channel.permissionsFor(me);
+        if (!permissions || !permissions.has(["ViewChannel", "SendMessages", "EmbedLinks"])) return sendJson(response, 400, { error: "บอทไม่มีสิทธิ์ดูห้อง ส่งข้อความ หรือฝัง Embed ในห้องที่เลือก" }, allowedOrigin);
+      }
+      const settings = saveAuditSettings(guild.id, body.settings);
+      return sendJson(response, 200, { ok: true, settings, message: "บันทึกห้อง ON KING AUDIT CENTER เรียบร้อยแล้ว" }, allowedOrigin);
     }
 
     if (request.method === "POST" && requestUrl.pathname === "/api/presence") {
