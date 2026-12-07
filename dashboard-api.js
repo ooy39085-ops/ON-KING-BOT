@@ -83,6 +83,20 @@ function enforceMutationLimit(request, userId) {
   }
 }
 
+async function getAuthenticatedUser(request) {
+  if (!SUPABASE_KEY) throw Object.assign(new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"), { status: 503 });
+  const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+  if (!match) throw Object.assign(new Error("กรุณาเข้าสู่ระบบก่อนใช้งาน"), { status: 401 });
+  const token = match[1];
+  const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+    headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token }
+  });
+  if (!response.ok) throw Object.assign(new Error("เซสชันหมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่"), { status: 401 });
+  const user = await response.json();
+  if (!user?.id) throw Object.assign(new Error("ไม่สามารถตรวจสอบบัญชีผู้ใช้ได้"), { status: 401 });
+  return { user, token };
+}
+
 async function getAuthenticatedAdmin(request) {
   if (!SUPABASE_KEY) {
     const error = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix");
@@ -262,7 +276,42 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
   }
 
   try {
-    const actor = await getAuthenticatedAdmin(request);
+    if (request.method === "POST" && requestUrl.pathname === "/api/member/link-discord") {
+    const { user } = await getAuthenticatedUser(request);
+    enforceMutationLimit(request, user.id);
+    const identities = Array.isArray(user.identities) ? user.identities : [];
+    const discordIdentity = identities.find(identity => identity.provider === "discord");
+    const discordUserId = [
+      discordIdentity?.id,
+      discordIdentity?.identity_data?.sub,
+      discordIdentity?.identity_data?.provider_id,
+      discordIdentity?.identity_data?.id
+    ].map(value => String(value || "")).find(value => /^\d{15,22}$/.test(value));
+    if (!discordUserId) {
+      return sendJson(response, 409, { error: "กรุณาเชื่อมบัญชี Discord กับบัญชีเว็บไซต์นี้ก่อน โดยใช้ปุ่มเชื่อมบัญชี Discord ในหน้าโปรไฟล์" }, allowedOrigin);
+    }
+    const defaultGuild = await callMemberSync({ action: "get_gang_default_guild" });
+    const guildId = String(defaultGuild.guild_id || "");
+    if (!guildId) return sendJson(response, 409, { error: "ทีมงานยังไม่ได้กำหนดเซิร์ฟเวอร์หลักสำหรับเชื่อมบัญชี Discord" }, allowedOrigin);
+    const guild = getGuild(client, guildId);
+    const member = await guild.members.fetch(discordUserId).catch(() => null);
+    if (!member) return sendJson(response, 404, { error: "บัญชี Discord นี้ยังไม่ได้เป็นสมาชิกในเซิร์ฟเวอร์ ON KING หลัก" }, allowedOrigin);
+    const linked = await callMemberSync({
+      action: "link_discord_account",
+      guild_id: guildId,
+      discord_user_id: discordUserId,
+      user_id: user.id
+    });
+    return sendJson(response, 200, {
+      ok: true,
+      linked: true,
+      guildId,
+      discordUserId,
+      message: "เชื่อมบัญชีเว็บไซต์กับ Discord และซิงก์ข้อมูลสมาชิกแล้ว"
+    }, allowedOrigin);
+  }
+
+  const actor = await getAuthenticatedAdmin(request);
 
     if (request.method === "GET" && requestUrl.pathname === "/api/dashboard") {
       const guilds = [...client.guilds.cache.values()];
@@ -462,6 +511,20 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       }
       await voicePresence.setPermanentVoiceMute(guildId, body.muted);
       return sendJson(response, 200, { ok: true, muted: body.muted, message: body.muted ? "ปิดไมค์บอทแล้ว" : "เปิดไมค์บอทแล้ว" }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/gang-default-guild") {
+      const result = await callMemberSync({ action: "get_gang_default_guild" });
+      return sendJson(response, 200, { ok: true, guildId: result.guild_id || null }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/gang-default-guild") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      getGuild(client, guildId);
+      const result = await callMemberSync({ action: "set_gang_default_guild", guild_id: guildId });
+      return sendJson(response, 200, { ok: true, guildId: result.guild_id, message: "กำหนดเซิร์ฟเวอร์หลักสำหรับ Gang Sync แล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/gang-role-map") {
