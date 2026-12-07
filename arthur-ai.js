@@ -18,15 +18,18 @@ function readStore() {
     const parsed = JSON.parse(fs.readFileSync(DATA_PATH, "utf8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return {
+        ...parsed,
+        // Keep legacy fields intact for backup/compatibility; new runtime data is guild-scoped.
         names: parsed.names && typeof parsed.names === "object" ? parsed.names : {},
         usage: parsed.usage && typeof parsed.usage === "object" ? parsed.usage : {},
-        channelId: typeof parsed.channelId === "string" ? parsed.channelId : ""
+        channelId: typeof parsed.channelId === "string" ? parsed.channelId : "",
+        guilds: parsed.guilds && typeof parsed.guilds === "object" && !Array.isArray(parsed.guilds) ? parsed.guilds : {}
       };
     }
   } catch (error) {
     if (error.code !== "ENOENT") console.error("[ARTHUR] อ่านไฟล์ข้อมูลไม่สำเร็จ:", error.message);
   }
-  return { names: {}, usage: {}, channelId: "" };
+  return { names: {}, usage: {}, channelId: "", guilds: {} };
 }
 
 function saveStore(store) {
@@ -54,63 +57,75 @@ function splitMessage(text) {
 }
 
 function createArthurAI(options = {}) {
-  const configuredChannelId = String(options.channelId || process.env.ARTHUR_CHANNEL_ID || "").trim();
   const apiKey = String(options.apiKey || process.env.GEMINI_API_KEY || "").trim();
   const model = String(options.model || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
   const concurrency = Math.max(1, Math.min(5, Number(options.concurrency || process.env.ARTHUR_MAX_CONCURRENT || 2)));
   const maxQueue = Math.max(10, Number(options.maxQueue || process.env.ARTHUR_MAX_QUEUE || 100));
-  // 0 or unset means no application-level daily limit; provider quotas still apply.
-  // ON KING policy: no per-member daily cap; the whole server shares 100 AI requests per Thailand calendar day.
+  // ON KING policy: each Discord server has its own shared daily allowance.
   const userDailyLimit = Infinity;
   const globalDailyLimit = 100;
   const cooldownMs = Math.max(1000, Number(options.cooldownMs || process.env.ARTHUR_USER_COOLDOWN_MS || 4000));
   const maxHistory = Math.max(2, Math.min(20, Number(options.maxHistory || process.env.ARTHUR_HISTORY_TURNS || 8)));
   const maxInputChars = Math.max(200, Math.min(4000, Number(options.maxInputChars || process.env.ARTHUR_MAX_INPUT_CHARS || 1600)));
   const store = readStore();
-  let channelId = String(store.channelId || configuredChannelId).trim();
   const histories = new Map();
   const lastRequestAt = new Map();
   const queue = [];
   const busyUsers = new Set();
   let active = 0;
   const getThailandDate = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  let daily = store.usage.date === getThailandDate()
-    ? store.usage
-    : { date: getThailandDate(), total: 0, users: {} };
+
+  function getGuildConfig(guildId) {
+    const id = String(guildId || "");
+    if (!/^\d{15,25}$/.test(id)) throw new Error("Invalid Discord guild ID");
+    if (!store.guilds[id] || typeof store.guilds[id] !== "object" || Array.isArray(store.guilds[id])) {
+      store.guilds[id] = { channelId: "", names: {}, usage: {} };
+    }
+    const config = store.guilds[id];
+    if (!config.names || typeof config.names !== "object" || Array.isArray(config.names)) config.names = {};
+    if (!config.usage || typeof config.usage !== "object" || Array.isArray(config.usage)) config.usage = {};
+    return config;
+  }
 
   function persist() {
-    store.usage = daily;
     saveStore(store);
   }
 
-  function getNickname(userId) {
-    return cleanNickname(store.names[userId]) || "Arthur";
+  function scopedKey(guildId, userId) {
+    return String(guildId) + ":" + String(userId);
   }
 
-  function getHistory(userId) {
-    if (!histories.has(userId)) histories.set(userId, []);
-    return histories.get(userId);
+  function getNickname(guildId, userId) {
+    return cleanNickname(getGuildConfig(guildId).names[userId]) || "Arthur";
   }
 
-  function consumeQuota(userId) {
+  function getHistory(guildId, userId) {
+    const key = scopedKey(guildId, userId);
+    if (!histories.has(key)) histories.set(key, []);
+    return histories.get(key);
+  }
+
+  function consumeQuota(guildId, userId) {
+    const config = getGuildConfig(guildId);
     const today = getThailandDate();
-    if (daily.date !== today) daily = { date: today, total: 0, users: {} };
-    const usedByUser = Number(daily.users[userId] || 0);
+    if (config.usage.date !== today) config.usage = { date: today, total: 0, users: {} };
+    if (!config.usage.users || typeof config.usage.users !== "object") config.usage.users = {};
+    const usedByUser = Number(config.usage.users[userId] || 0);
     if (Number.isFinite(userDailyLimit) && usedByUser >= userDailyLimit) return "user";
-    if (Number.isFinite(globalDailyLimit) && Number(daily.total || 0) >= globalDailyLimit) return "global";
-    daily.total = Number(daily.total || 0) + 1;
-    daily.users[userId] = usedByUser + 1;
+    if (Number.isFinite(globalDailyLimit) && Number(config.usage.total || 0) >= globalDailyLimit) return "global";
+    config.usage.total = Number(config.usage.total || 0) + 1;
+    config.usage.users[userId] = usedByUser + 1;
     try { persist(); } catch (error) {
       console.error("[ARTHUR] บันทึกโควตาไม่สำเร็จ:", error.message);
-      daily.total -= 1;
-      daily.users[userId] = usedByUser;
+      config.usage.total -= 1;
+      config.usage.users[userId] = usedByUser;
       return "storage";
     }
     return null;
   }
 
-  async function callGemini(userId, userText) {
-    const history = getHistory(userId);
+  async function callGemini(guildId, userId, userText) {
+    const history = getHistory(guildId, userId);
     const contents = [...history, { role: "user", parts: [{ text: userText }] }];
     const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(model) + ":generateContent";
@@ -119,7 +134,7 @@ function createArthurAI(options = {}) {
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION + " The member's chosen name for you in this conversation is " + getNickname(userId) + "." }]
+          parts: [{ text: SYSTEM_INSTRUCTION + " The member's chosen name for you in this conversation is " + getNickname(guildId, userId) + "." }]
         },
         contents,
         generationConfig: { maxOutputTokens: 600 }
@@ -156,26 +171,28 @@ function createArthurAI(options = {}) {
   async function processItem(item) {
     const message = item.message;
     const userId = item.userId;
+    const guildId = item.guildId;
     try {
       await message.channel.sendTyping().catch(() => {});
-      const quota = consumeQuota(userId);
+      const quota = consumeQuota(guildId, userId);
+      const config = getGuildConfig(guildId);
       if (quota === "global") {
-        await sendReply(message, "ตอนนี้โควตา AI ฟรีของ ON KING เต็มแล้วครับ อาเธอร์จะกลับมาตอบเมื่อโควตารีเซ็ต");
+        await sendReply(message, "วันนี้เซิร์ฟเวอร์นี้ใช้โควตา AI ของอาเธอร์ครบ 100 ข้อความแล้วครับ อาเธอร์จะกลับมาตอบเมื่อโควตารีเซ็ต");
         return;
       }
       if (quota === "storage") {
         await sendReply(message, "ระบบบันทึกข้อมูลชั่วคราวมีปัญหา จึงขอพักการตอบไว้ก่อนเพื่อป้องกันโควตาคลาดเคลื่อนครับ");
         return;
       }
-      const answer = await callGemini(userId, item.text);
+      const answer = await callGemini(guildId, userId, item.text);
       await sendReply(message, answer);
-      if (daily.total >= globalDailyLimit && !daily.limitNotified) {
-        daily.limitNotified = true;
+      if (Number(config.usage.total || 0) >= globalDailyLimit && !config.usage.limitNotified) {
+        config.usage.limitNotified = true;
         try { persist(); } catch (error) { console.error("[ARTHUR] บันทึกสถานะแจ้งลิมิตไม่สำเร็จ:", error.message); }
-        await sendReply(message, "👑 วันนี้ ON KING ใช้โควตาคุยกับอาเธอร์ครบ 100 ข้อความแล้วครับ ถึงลิมิตวันนี้แล้ว และจะกลับมาใช้งานได้อีกครั้งหลังเที่ยงคืนตามเวลาไทย");
+        await sendReply(message, "👑 วันนี้เซิร์ฟเวอร์นี้ใช้โควตาคุยกับอาเธอร์ครบ 100 ข้อความแล้วครับ และจะกลับมาใช้งานได้อีกครั้งหลังเที่ยงคืนตามเวลาไทย");
       }
     } catch (error) {
-      console.error("[ARTHUR] ตอบข้อความไม่สำเร็จ:", "model=" + model, "status=" + (error.status || ""), error.message, error.apiMessage || "");
+      console.error("[ARTHUR] ตอบข้อความไม่สำเร็จ:", "guild=" + guildId, "model=" + model, "status=" + (error.status || ""), error.message, error.apiMessage || "");
       let notice = "อาเธอร์ขัดข้องชั่วคราวครับ ลองส่งข้อความอีกครั้งในอีกสักครู่";
       if (error.status === 429) notice = "ตอนนี้ API ฟรีมีผู้ใช้งานมากหรือถึงขีดจำกัดแล้วครับ กรุณารอสักครู่แล้วลองใหม่";
       else if (error.status === 401 || error.status === 403) notice = "การเชื่อมต่อ AI ยังไม่พร้อม กรุณาแจ้งแอดมินตรวจสอบ API Key และสิทธิ์การใช้งานครับ";
@@ -186,14 +203,15 @@ function createArthurAI(options = {}) {
 
   function pump() {
     while (active < concurrency) {
-      const index = queue.findIndex(item => !busyUsers.has(item.userId));
+      const index = queue.findIndex(item => !busyUsers.has(scopedKey(item.guildId, item.userId)));
       if (index < 0) return;
       const item = queue.splice(index, 1)[0];
+      const key = scopedKey(item.guildId, item.userId);
       active += 1;
-      busyUsers.add(item.userId);
+      busyUsers.add(key);
       processItem(item).finally(() => {
         active -= 1;
-        busyUsers.delete(item.userId);
+        busyUsers.delete(key);
         pump();
       });
     }
@@ -201,10 +219,11 @@ function createArthurAI(options = {}) {
 
   async function handleMessage(message) {
     if (!message.guild || !message.author || message.author.bot || message.webhookId) return false;
+    const guildId = message.guild.id;
+    const config = getGuildConfig(guildId);
     const raw = String(message.content || "").trim();
     if (!raw) return false;
 
-    // ผู้ดูแลสามารถพิมพ์คำสั่งนี้ในห้องที่ต้องการให้ ARTHUR ใช้งานได้
     if (/^(?:ตั้งห้องอาเธอร์|ตั้งห้อง\s*AI)$/i.test(raw)) {
       const permissions = message.memberPermissions;
       const canManage = Boolean(permissions &&
@@ -213,22 +232,20 @@ function createArthurAI(options = {}) {
         await sendReply(message, "คำสั่งนี้ใช้ได้เฉพาะผู้ดูแลเซิร์ฟเวอร์ที่มีสิทธิ์จัดการเซิร์ฟเวอร์ครับ");
         return true;
       }
-      const previousChannelId = channelId;
-      channelId = message.channelId;
-      store.channelId = channelId;
+      const previousChannelId = config.channelId;
+      config.channelId = message.channelId;
       try {
-        saveStore(store);
-        await sendReply(message, "ตั้งค่าห้องอาเธอร์เรียบร้อยแล้วครับ! ต่อจากนี้อาเธอร์จะตอบข้อความในห้องนี้: <#" + channelId + "> 👑");
+        persist();
+        await sendReply(message, "ตั้งค่าห้องอาเธอร์ของเซิร์ฟเวอร์นี้เรียบร้อยแล้วครับ! อาเธอร์จะตอบข้อความในห้องนี้: <#" + config.channelId + "> 👑");
       } catch (error) {
-        channelId = previousChannelId;
-        store.channelId = previousChannelId;
+        config.channelId = previousChannelId;
         console.error("[ARTHUR] บันทึกห้องใช้งานไม่สำเร็จ:", error.message);
         await sendReply(message, "บันทึกห้องไม่สำเร็จครับ กรุณาตรวจสอบพื้นที่จัดเก็บข้อมูล");
       }
       return true;
     }
 
-    if (!channelId || message.channelId !== channelId) return false;
+    if (!config.channelId || message.channelId !== config.channelId) return false;
 
     const setName = raw.match(/^(?:ตั้งชื่อ(?:อาเธอร์|AI)?(?:ของฉัน)?|เปลี่ยนชื่อ(?:อาเธอร์|AI)?)(?:\s+เป็น)?\s+(.+)$/i);
     if (setName) {
@@ -237,9 +254,9 @@ function createArthurAI(options = {}) {
         await sendReply(message, "ชื่อ AI ต้องมีอย่างน้อย 2 ตัวอักษร และไม่เกิน 24 ตัวอักษรครับ");
         return true;
       }
-      store.names[message.author.id] = nickname;
+      config.names[message.author.id] = nickname;
       try {
-        saveStore(store);
+        persist();
         await sendReply(message, "เรียบร้อยครับ! ตั้งชื่อ AI ส่วนตัวของคุณเป็น **" + nickname + "** แล้วครับ 👑");
       } catch (error) {
         console.error("[ARTHUR] บันทึกชื่อส่วนตัวไม่สำเร็จ:", error.message);
@@ -249,9 +266,9 @@ function createArthurAI(options = {}) {
     }
 
     if (/^(?:รีเซ็ตชื่อ|ลบชื่อส่วนตัว|กลับไปใช้ชื่อเดิม)$/i.test(raw)) {
-      delete store.names[message.author.id];
+      delete config.names[message.author.id];
       try {
-        saveStore(store);
+        persist();
         await sendReply(message, "รีเซ็ตชื่อ AI ส่วนตัวแล้วครับ ตอนนี้กลับมาใช้ชื่อ Arthur แล้ว 👑");
       } catch (error) {
         console.error("[ARTHUR] รีเซ็ตชื่อไม่สำเร็จ:", error.message);
@@ -266,12 +283,13 @@ function createArthurAI(options = {}) {
     }
 
     const now = Date.now();
-    const previous = lastRequestAt.get(message.author.id) || 0;
+    const key = scopedKey(guildId, message.author.id);
+    const previous = lastRequestAt.get(key) || 0;
     if (now - previous < cooldownMs) {
       await sendReply(message, "ส่งข้อความถี่เกินไปนิดหนึ่งครับ รอสักครู่แล้วค่อยส่งใหม่นะครับ");
       return true;
     }
-    lastRequestAt.set(message.author.id, now);
+    lastRequestAt.set(key, now);
 
     if (!apiKey) {
       await sendReply(message, "ระบบ AI ยังไม่ได้ตั้งค่า API Key ครับ แอดมินต้องเพิ่ม GEMINI_API_KEY ใน Environment ก่อน");
@@ -281,45 +299,47 @@ function createArthurAI(options = {}) {
       await sendReply(message, "ตอนนี้มีสมาชิกกำลังรอคุยกับอาเธอร์จำนวนมากครับ กรุณารอสักครู่แล้วส่งใหม่");
       return true;
     }
-    queue.push({ message, userId: message.author.id, text: raw });
+    queue.push({ message, userId: message.author.id, guildId, text: raw });
     if (queue.length > 1 || active >= concurrency) await message.react("⏳").catch(() => {});
     pump();
     return true;
   }
 
-  function setChannel(targetChannelId) {
+  function setChannel(targetChannelId, guildId) {
     const nextChannelId = String(targetChannelId || "").trim();
     if (!/^\d{15,25}$/.test(nextChannelId)) throw new Error("Invalid Discord channel ID");
-    const previousChannelId = channelId;
-    const previousStoreChannelId = store.channelId;
-    channelId = nextChannelId;
-    store.channelId = nextChannelId;
+    const config = getGuildConfig(guildId);
+    const previousChannelId = config.channelId;
+    config.channelId = nextChannelId;
     try {
-      saveStore(store);
+      persist();
     } catch (error) {
-      channelId = previousChannelId;
-      store.channelId = previousStoreChannelId || "";
+      config.channelId = previousChannelId;
       throw error;
     }
-    return channelId;
+    return config.channelId;
   }
 
-  return {
-    handleMessage,
-    setChannel,
-    getStatus() {
-      return {
-        configured: Boolean(channelId && apiKey),
-        channelConfigured: Boolean(channelId),
-        apiKeyConfigured: Boolean(apiKey),
-        model,
-        concurrency,
-        queueLimit: maxQueue,
-        userDailyLimit,
-        globalDailyLimit
-      };
-    }
-  };
+  function getStatus(guildId) {
+    const config = getGuildConfig(guildId);
+    const today = getThailandDate();
+    const usage = config.usage.date === today ? config.usage : { date: today, total: 0, users: {} };
+    return {
+      configured: Boolean(config.channelId && apiKey),
+      channelConfigured: Boolean(config.channelId),
+      channelId: config.channelId || null,
+      apiKeyConfigured: Boolean(apiKey),
+      model,
+      concurrency,
+      queueLimit: maxQueue,
+      userDailyLimit,
+      globalDailyLimit,
+      dailyUsage: Number(usage.total || 0),
+      remainingToday: Math.max(0, globalDailyLimit - Number(usage.total || 0))
+    };
+  }
+
+  return { handleMessage, setChannel, getStatus };
 }
 
 module.exports = { createArthurAI };
