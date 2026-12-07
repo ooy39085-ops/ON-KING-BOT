@@ -9,6 +9,7 @@ function tokenize(input) {
 function parseCyberCommand(content, prefix = "!cyber") {
   const raw = String(content || "").trim();
   if (!raw.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+  if (raw.length > prefix.length && !/\s/.test(raw[prefix.length])) return null;
   if (raw.length > 2000) return { error: "คำสั่งยาวเกินไปครับ" };
   const remainder = raw.slice(prefix.length).trim();
   if (!remainder) return { action: "help", args: [], raw: "" };
