@@ -879,33 +879,6 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       }, allowedOrigin);
     }
 
-    if (request.method === "GET" && requestUrl.pathname === "/api/guild-presences") {
-      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
-      const hasPresenceIntent = client.options.intents.has(GatewayIntentBits.GuildPresences);
-      if (!hasPresenceIntent) {
-        return sendJson(response, 200, {
-          available: false,
-          message: "ยังไม่เปิด Presence Intent ในโค้ดบอทและ Discord Developer Portal จึงไม่แสดงตัวเลขประมาณการ"
-        }, allowedOrigin);
-      }
-      const members = await guild.members.fetch({ withPresences: true });
-      const counts = { online: 0, idle: 0, dnd: 0, offline: 0 };
-      for (const member of members.values()) {
-        const status = member.presence?.status || "offline";
-        if (status === "online") counts.online += 1;
-        else if (status === "idle") counts.idle += 1;
-        else if (status === "dnd") counts.dnd += 1;
-        else counts.offline += 1;
-      }
-      return sendJson(response, 200, {
-        available: true,
-        onlineNow: counts.online,
-        total: guild.memberCount,
-        counts,
-        updatedAt: new Date().toISOString()
-      }, allowedOrigin);
-    }
-
     if (request.method === "POST" && requestUrl.pathname === "/api/presence") {
       enforceMutationLimit(request, actor.user.id);
       const body = await readJson(request);
