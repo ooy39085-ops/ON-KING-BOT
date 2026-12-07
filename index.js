@@ -610,8 +610,8 @@ async function sendMemberBatch(guildId, members) {
   }
 }
 
-async function syncGangRoleMembership(member) {
-  if (!syncSecret || !member?.guild?.id || !member?.id) return false;
+async function syncGangRoleMembership(member, roleIds = [...member.roles.cache.keys()]) {
+  if (!syncSecret || !member?.guild?.id || !member?.id || !Array.isArray(roleIds)) return false;
   try {
     const response = await fetch(syncUrl, {
       method: "POST",
@@ -623,7 +623,7 @@ async function syncGangRoleMembership(member) {
         action: "sync_gang_member",
         guild_id: member.guild.id,
         discord_user_id: member.id,
-        role_ids: [...member.roles.cache.keys()]
+        role_ids: roleIds
       })
     });
     if (!response.ok) {
@@ -731,6 +731,9 @@ client.on(Events.GuildMemberRemove, async (member) => {
   }
 
   if (!syncSecret) return;
+  // Remove mapped ordinary gang memberships when a linked member leaves this guild.
+  // The Edge Function preserves gang leaders and other non-member gang roles.
+  await syncGangRoleMembership(member, []);
   const payload = memberToPayload(member);
   payload.is_in_guild = false;
 
