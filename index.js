@@ -238,6 +238,35 @@ async function sendPanel(channel) {
   });
 }
 
+function getSweetMatchDashboardConfig(guildId) {
+  const settings = sweetSettings[String(guildId)] || {};
+  return { panelChannelId: settings.panelChannelId || "", categoryChannelId: settings.categoryChannelId || "" };
+}
+
+async function configureSweetMatchDashboard(guildId, panelChannelId, categoryChannelId) {
+  const guild = client.guilds.cache.get(String(guildId));
+  if (!guild) throw new Error("ไม่พบเซิร์ฟเวอร์ Discord");
+  const panelChannel = await guild.channels.fetch(String(panelChannelId || "")).catch(() => null);
+  const category = await guild.channels.fetch(String(categoryChannelId || "")).catch(() => null);
+  if (!panelChannel || panelChannel.type !== ChannelType.GuildText) throw new Error("กรุณาเลือกห้องข้อความสำหรับแผง Sweet Match");
+  if (!category || category.type !== ChannelType.GuildCategory) throw new Error("กรุณาเลือกหมวดหมู่ห้องเสียงสำหรับ Sweet Match");
+  const me = guild.members.me || await guild.members.fetchMe();
+  const panelPermissions = panelChannel.permissionsFor(me);
+  const categoryPermissions = category.permissionsFor(me);
+  if (!panelPermissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+    throw new Error("บอทต้องมี View Channel, Send Messages และ Embed Links ในห้องแผง Sweet Match");
+  }
+  if (!categoryPermissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.MoveMembers])) {
+    throw new Error("บอทต้องมี View Channel, Manage Channels และ Move Members ในหมวดหมู่ Sweet Match");
+  }
+  const previous = getSweetMatchDashboardConfig(guild.id);
+  const changed = previous.panelChannelId !== panelChannel.id || previous.categoryChannelId !== category.id;
+  sweetSettings[guild.id] = { ...(sweetSettings[guild.id] || {}), panelChannelId: panelChannel.id, categoryChannelId: category.id };
+  saveSweetSettings();
+  if (changed) await sendPanel(panelChannel);
+  return { ...getSweetMatchDashboardConfig(guild.id), panelPosted: changed };
+}
+
 async function removeFromQueue(guildId, userId) {
   const queue = getQueue(guildId);
   const index = queue.findIndex(entry => entry.userId === userId);
