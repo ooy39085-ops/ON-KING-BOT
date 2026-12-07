@@ -1064,14 +1064,15 @@ client.on(Events.MessageDelete, message => adminLogs.onMessageDelete(message));
 client.on(Events.MessageUpdate, (oldMessage, newMessage) => adminLogs.onMessageUpdate(oldMessage, newMessage));
 
 client.on(Events.MessageCreate, async (message) => {
+  let blockedBySecurity = false;
   try {
-    await onKingSecurity.inspectMessage(message);
+    blockedBySecurity = await onKingSecurity.inspectMessage(message);
   } catch (error) {
     console.error("ON KING SECURITY message handler error:", error);
   }
   try {
     arthurSecurity.inspectMessage(message);
-    await arthurAI.handleMessage(message);
+    if (!blockedBySecurity) await arthurAI.handleMessage(message);
   } catch (error) {
     console.error("ARTHUR message handler error:", error);
   }
