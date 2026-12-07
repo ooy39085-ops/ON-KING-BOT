@@ -247,4 +247,49 @@ async function restore(client) {
   for (const r of [...data.pending]) { if (r.expiresAt <= Date.now()) await complete(r, "expired"); else schedule(r); }
 }
 function init(client) { clientRef = client; }
-module.exports = { commands, handle, restore, init };
+
+function getGuildSettings(guildId) {
+  const settings = data.settings[String(guildId)] || {};
+  return {
+    marriageRequestChannelId: settings.marriageRequestChannelId || "",
+    marriageAnnouncementChannelId: settings.marriageAnnouncementChannelId || "",
+    divorceRequestChannelId: settings.divorceRequestChannelId || "",
+    divorceAnnouncementChannelId: settings.divorceAnnouncementChannelId || ""
+  };
+}
+
+async function configureGuild(guildId, channelIds) {
+  const id = String(guildId || "");
+  const guild = clientRef?.guilds.cache.get(id);
+  if (!guild) throw new Error("ไม่พบเซิร์ฟเวอร์ Discord สำหรับตั้งค่า CUPID");
+  const keys = ["marriageRequestChannelId", "marriageAnnouncementChannelId", "divorceRequestChannelId", "divorceAnnouncementChannelId"];
+  const ids = keys.map(key => String(channelIds?.[key] || ""));
+  if (ids.some(value => !/^\d{15,25}$/.test(value)) || new Set(ids).size !== 4) {
+    throw new Error("กรุณาเลือกห้องข้อความ 4 ห้องให้ไม่ซ้ำกัน");
+  }
+  const channels = {};
+  for (let i = 0; i < keys.length; i += 1) {
+    const channel = await guild.channels.fetch(ids[i]).catch(() => null);
+    if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+      throw new Error("กรุณาเลือกห้องข้อความทั้ง 4 ห้องจากเซิร์ฟเวอร์นี้");
+    }
+    channels[keys[i]] = channel;
+  }
+  const me = guild.members.me || await guild.members.fetchMe();
+  const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
+  if (Object.values(channels).some(channel => !channel.permissionsFor(me)?.has(needed))) {
+    throw new Error("ON KING BOT ต้องมี View Channel, Send Messages และ Embed Links ในทุกห้อง CUPID");
+  }
+  const next = Object.fromEntries(keys.map(key => [key, channels[key].id]));
+  const previous = getGuildSettings(id);
+  const changed = keys.some(key => previous[key] !== next[key]);
+  data.settings[id] = next;
+  save();
+  if (changed) {
+    await panel(channels.marriageRequestChannelId, "marriage").catch(async () => panel(channels.marriageRequestChannelId, "marriage"));
+    await panel(channels.divorceRequestChannelId, "divorce");
+  }
+  return getGuildSettings(id);
+}
+
+module.exports = { commands, handle, restore, init, getGuildSettings, configureGuild };
