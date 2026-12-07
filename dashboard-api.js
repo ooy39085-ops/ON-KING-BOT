@@ -194,7 +194,7 @@ function getGuild(client, guildId) {
   return guild;
 }
 
-async function handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard) {
+async function handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence) {
   const requestUrl = new URL(request.url, "http://localhost");
   const origin = request.headers.origin || "";
   const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "";
@@ -347,6 +347,62 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
         config: arthurAI.getStatus(guild.id),
         message: "บันทึกห้อง ARTHUR AI สำหรับเซิร์ฟเวอร์นี้แล้ว"
       }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/voice-channels") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      await guild.channels.fetch().catch(() => null);
+      const channels = [...guild.channels.cache.values()]
+        .filter(channel => channel.type === 2)
+        .map(channel => ({ id: channel.id, name: channel.name, parentId: channel.parentId || null }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return sendJson(response, 200, { ok: true, channels }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/voice-presence/config") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      getGuild(client, guildId);
+      if (!voicePresence?.getPermanentVoiceChannelId) return sendJson(response, 503, { error: "Voice Presence service is not ready" }, allowedOrigin);
+      const connection = voicePresence.getPermanentVoiceConnection(guildId);
+      return sendJson(response, 200, {
+        ok: true,
+        config: {
+          channelId: voicePresence.getPermanentVoiceChannelId(guildId) || "",
+          connected: Boolean(connection),
+          muted: connection ? Boolean(connection.joinConfig.selfMute) : true
+        }
+      }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/voice-presence/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      getGuild(client, guildId);
+      if (!voicePresence?.setPermanentVoiceChannel) return sendJson(response, 503, { error: "Voice Presence service is not ready" }, allowedOrigin);
+      const channel = await voicePresence.setPermanentVoiceChannel(client, guildId, String(body.channelId || ""));
+      const connection = voicePresence.getPermanentVoiceConnection(guildId);
+      return sendJson(response, 200, {
+        ok: true,
+        config: {
+          channelId: channel.id,
+          connected: Boolean(connection),
+          muted: connection ? Boolean(connection.joinConfig.selfMute) : true
+        },
+        message: "บันทึกและเชื่อมต่อห้องเสียงประจำของ ON KING BOT แล้ว"
+      }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/voice-presence/mute") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      getGuild(client, guildId);
+      if (typeof body.muted !== "boolean" || !voicePresence?.setPermanentVoiceMute) {
+        return sendJson(response, 400, { error: "กรุณาระบุสถานะ mute เป็น true หรือ false" }, allowedOrigin);
+      }
+      await voicePresence.setPermanentVoiceMute(guildId, body.muted);
+      return sendJson(response, 200, { ok: true, muted: body.muted, message: body.muted ? "ปิดไมค์บอทแล้ว" : "เปิดไมค์บอทแล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/config-channels") {
@@ -618,9 +674,9 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
   }
 }
 
-function startDashboardApi(client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard) {
+function startDashboardApi(client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence) {
   const server = http.createServer((request, response) => {
-    handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard).catch(error => {
+    handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence).catch(error => {
       console.error("Dashboard API request failed:", error.message);
       if (!response.headersSent) sendJson(response, 500, { error: "เกิดข้อผิดพลาดภายใน Dashboard API" });
       else response.end();
