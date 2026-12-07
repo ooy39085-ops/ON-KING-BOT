@@ -22,6 +22,7 @@ const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
 const { createArthurSecurity } = require("./arthur-security");
+const { createOnKingSecurity } = require("./onking-security");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -48,6 +49,7 @@ const client = new Client({
 });
 const arthurAI = createArthurAI();
 const arthurSecurity = createArthurSecurity(client);
+const onKingSecurity = createOnKingSecurity(client);
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
@@ -1027,6 +1029,11 @@ client.on(Events.ChannelDelete, (channel) => {
 
 client.on(Events.MessageCreate, async (message) => {
   try {
+    await onKingSecurity.inspectMessage(message);
+  } catch (error) {
+    console.error("ON KING SECURITY message handler error:", error);
+  }
+  try {
     arthurSecurity.inspectMessage(message);
     await arthurAI.handleMessage(message);
   } catch (error) {
@@ -1042,7 +1049,7 @@ process.on("unhandledRejection", (error) => {
   console.error("Unhandled promise rejection:", error);
 });
 
-startDashboardApi(client, arthurAI);
+startDashboardApi(client, arthurAI, onKingSecurity);
 
 client.login(token).catch((error) => {
   console.error("เข้าสู่ระบบ Discord ไม่สำเร็จ:", error.message);
