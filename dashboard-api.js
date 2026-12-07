@@ -270,6 +270,46 @@ async function handleRequest(request, response, client) {
       return sendJson(response, 200, { ok: true, channels }, allowedOrigin);
     }
 
+    // Read-only Supabase connectivity check. Does not read or modify application rows.
+    if (request.method === "GET" && requestUrl.pathname === "/api/system/connection-check") {
+      const checkEndpoint = async (name, endpoint) => {
+        const startedAt = Date.now();
+        try {
+          const result = await fetch(endpoint, {
+            method: "GET",
+            headers: { apikey: SUPABASE_KEY },
+            signal: AbortSignal.timeout(8000)
+          });
+          return {
+            name,
+            status: result.ok ? "connected" : "unavailable",
+            httpStatus: result.status,
+            responseTimeMs: Date.now() - startedAt
+          };
+        } catch (error) {
+          return {
+            name,
+            status: "unavailable",
+            httpStatus: null,
+            responseTimeMs: Date.now() - startedAt,
+            reason: error.name === "TimeoutError" || error.name === "AbortError" ? "timeout" : "network_error"
+          };
+        }
+      };
+
+      const checks = await Promise.all([
+        checkEndpoint("Supabase Auth", SUPABASE_URL + "/auth/v1/health"),
+        checkEndpoint("Supabase Database API", SUPABASE_URL + "/rest/v1/")
+      ]);
+      const connected = checks.every(check => check.status === "connected");
+      return sendJson(response, connected ? 200 : 503, {
+        ok: connected,
+        status: connected ? "connected" : "degraded",
+        checkedAt: new Date().toISOString(),
+        checks
+      }, allowedOrigin);
+    }
+
     if (request.method === "POST" && requestUrl.pathname === "/api/presence") {
       enforceMutationLimit(request, actor.user.id);
       const body = await readJson(request);
