@@ -21,6 +21,7 @@ const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-pres
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
+const { createArthurSecurity } = require("./arthur-security");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -46,6 +47,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
 const arthurAI = createArthurAI();
+const arthurSecurity = createArthurSecurity(client);
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
@@ -985,6 +987,7 @@ client.on(Events.ChannelDelete, (channel) => {
 
 client.on(Events.MessageCreate, async (message) => {
   try {
+    arthurSecurity.inspectMessage(message);
     await arthurAI.handleMessage(message);
   } catch (error) {
     console.error("ARTHUR message handler error:", error);
