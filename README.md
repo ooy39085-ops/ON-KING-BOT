@@ -13,7 +13,8 @@ Discord bot for ON KING COMMUNITY.
 | File | Purpose |
 | --- | --- |
 | `index.js` | Main Discord bot, slash commands, Sweet Match, CUPID, member snapshot sync, gang-role sync, voice presence, and Dashboard API startup |
-| `dashboard-api.js` | Authenticated HTTP API for website Owner/Admin controls, Discord guild selection, presence status, online monitor, security config, Arthur config, messages, and connectivity checks |
+| `dashboard-api.js` | Authenticated HTTP API for website Owner/Admin controls, Discord guild selection, presence status, online monitor, Voice Presence, Admin Logs, security config, Arthur config, messages, and connectivity checks |
+| `admin-logs.js` | Per-guild private Voice Log and Chat Log routing, including join/leave/move, message delete/edit, and Discord Audit Log actor lookup |
 | `onking-security.js` | Per-guild anti-spam/link moderation, deletes violating messages when permissions allow, and sends private staff alerts |
 | `arthur-ai.js` | Member-facing Arthur Chat with per-guild channel, history, nickname, and quota isolation |
 | `arthur-security.js` | Separate report-only Arthur Security checks; does not delete, punish, change roles, or modify guild settings |
