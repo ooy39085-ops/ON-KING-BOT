@@ -1,126 +1,96 @@
-# ON KING BOT — Project Status & Roadmap
+# ON KING BOT — Project Status
 
-Last reviewed: 2026-11-19  
+Last reviewed: 2026-12-08  
 Repository: `ooy39085-ops/ON-KING-BOT`  
-Working branch: `feature/owner-only-cupid-card-editor-20261119`
+Working branch: `feature/onking-security-control-center-20261208`  
+Pull request: #21 (draft; not merged)
 
-This document records the agreed scope so future code changes preserve existing work and do not silently change the architecture.
+## Release safety
 
-## 1. Existing systems found in the current source
+- Development is isolated on a feature branch. Do not merge, deploy, start, or restart the live Enzonic bot without explicit Owner approval.
+- Do not run `node index.js` as part of static validation. The current process starts the Dashboard API and then logs into Discord.
+- Preserve existing Supabase data, schema, RLS policies, and all runtime JSON files.
+- Main ON KING BOT does not include music playback. Music remains a separate bot project.
+- Do not remove Wick until ON KING Security has passed controlled live tests.
 
-These are source-level observations, not claims that a live bot is currently running:
+## Current implementation
 
-- **Main Discord bot** — `index.js`, using discord.js v14 and Node.js 20+.
-- **Sweet Match** — setup and panel slash commands, match creation/cleanup, temporary voice rooms, and active-match handling.
-- **ON KING CUPID** — `/marriage @member` and `/breakup` send requests to the configured request rooms. Only the recipient can confirm/decline. Requests expire after one hour with a visible countdown; accepted marriages create an image card and accepted divorces update the old card and post a divorce image. `/checkcouple` also returns the image card. Cupid data is stored separately in `on-king-cupid-data.json`. Configure it with `/cupid-setup` and four different text channels: marriage request, marriage announcement, divorce request, and divorce announcement.
-- **CUPID Card Studio** — website page `guild-cards.html` edits per-server Couple/Divorce card text and colors. Approved image templates are served from the website's `assets/cupid/` directory; Hostrix uses `ONKING_CUPID_CARD_TEMPLATE_BASE_URL` (default `https://onking1510u.netlify.app/assets/cupid`). API validates the Supabase session, verifies the linked Discord identity, then checks Discord's actual `owner === true` flag and confirms the bot is in that guild. Website Owner/Admin roles alone do not grant access. Settings persist in `on-king-card-settings.json` and must be preserved on Hostrix.
-- **Persistent voice presence** — `voice-presence.js` is loaded by the main bot; `/voice-room` has Thai localization `/ตั้งห้องออน`, requires Manage Server permission, and accepts a selected voice channel. Startup calls the voice-presence restore helper.
-- **Website/Supabase member sync** — source includes member add/update/remove handling and bulk sync logic. The existing ON KING Supabase project and its schema/policies are to be preserved.
-- **Owner/Admin Dashboard API** — `dashboard-api.js` exposes `/health`, `/api/dashboard`, `/api/channels`, `/api/presence`, and `/api/message`. These routes validate a Supabase bearer session and an Owner/Admin role in `user_roles`.
-- **Server-owner Card Studio API** — exposes `/api/card-guilds`, `/api/card-settings` (GET/POST), requiring the linked Discord account to own the guild according to Discord API.
-- **Music playback** — explicitly removed from ON KING BOT at the owner’s request. Music slash commands, playback handler, `music.js`, music-only folders, and `play-dl` dependency are removed. `@discordjs/voice` remains because permanent voice presence and Sweet Match need it.
+| Area | Current source-level capability |
+| --- | --- |
+| Discord bot | Sweet Match, CUPID, member snapshot sync, gang role sync, voice presence, Dashboard API |
+| ON KING Security | Per-guild anti-spam and suspicious-link checks; deletes detected messages when permissions allow; sends private staff alert and optional member DM; supports all channels except selected exemptions |
+| Arthur AI Chat | Per-guild settings, history, quota, Discord channel chat, and authenticated website chat endpoint |
+| Arthur Security | Separate report-only link analysis; no deletion, ban, timeout, role changes, or firewall enforcement |
+| Admin Logs | Separate private Voice Log and Chat Log; records voice join/move/leave and message edit/delete; Audit Log actor attribution when permission is available |
+| CUPID | Four-channel setup exposed through Dashboard; existing marriage/divorce panels and image-card workflow retained |
+| Sweet Match | Dashboard setup for text panel and voice category; per-guild configuration retained |
+| Voice Presence | Dashboard can select permanent voice channel and control self-mute |
+| CUPID Card Studio | Per-guild text, color, avatar position, and text position settings |
+| Gang Management | Create gang via existing Supabase RPC, create a no-permission Discord role named after the gang, map it to the existing gang ID, add/remove regular members via existing RPCs, and sync the mapped Discord role |
+| Website member linking | Supabase Discord identity can be linked from Profile; protected Bot API syncs it to the configured primary Discord guild |
+| Public website content | Homepage reads public announcements, activities, gangs, and approved partners from existing Supabase tables |
 
-## 2. Agreed architecture and permissions
+## Supabase safety and permissions
 
-### Main ON KING BOT
-- Retain Sweet Match.
-- Retain ON KING CUPID with `/marriage @member`, `/breakup`, one-hour confirmation countdowns, and separate request/announcement channels.
-- Retain website/Supabase member synchronization.
-- Retain persistent voice-room presence.
-- The voice-room selection is administrator-controlled; ordinary members must not be able to change it.
-- Preserve current user data and configuration JSON files.
+- Existing Supabase project: `alfaddeavpefqobspvxt`.
+- No schema migration or RLS policy changes were made.
+- Owner-approved public read access is limited to `announcements`, `activities`, `gangs`, and `partners`. The existing RLS policies remain the row-level security boundary.
+- Do not grant public access to `profiles`, `gang_members`, `discord_members`, or other private/member tables.
+- Gang membership uses existing database RPCs; do not replace them with direct browser writes.
+- Protected member and gang sync calls use the existing `discord-member-sync` Edge Function and `DISCORD_SYNC_SECRET`. Do not expose this secret or a service-role key to browser code.
 
-### Music removal
-- No music playback is part of ON KING BOT. Do not reintroduce music commands or playback dependencies unless the owner explicitly asks.
-- Migration must be staged so the existing main bot does not lose working functionality.
+## Required Enzonic environment
 
-### Website Bot Center
-- Public/member-facing Bot Center includes the **“เพิ่ม ON KING BOT เข้าไปในเซิร์ฟเวอร์”** invite flow.
-- Owner/Admin dashboard is restricted server-side to website Owner/Admin roles.
-- Planned/visible dashboard capabilities include bot status, guild/member counts, status/activity adjustment, channel selection for announcements, and sending Discord messages.
-- Website role permissions and Discord roles are separate. Discord roles must not grant or override website Owner/Admin access.
-- Website and API use the existing ON KING Supabase project; do not rebuild the database or change RLS/policies without a separate explicit approval.
+Keep existing values private and preserve them:
 
-## 3. Integration work still to verify
+- `DISCORD_BOT_TOKEN`
+- `DISCORD_SYNC_SECRET` (must match the Supabase Edge Function secret)
+- `SUPABASE_URL` (fallback is the existing ON KING project URL)
+- `SUPABASE_PUBLISHABLE_KEY` or `SUPABASE_ANON_KEY`
+- `GEMINI_API_KEY` for live Arthur Chat
+- `DASHBOARD_ORIGINS` must include `https://onking1510u.netlify.app`
+- `PORT` is supplied by the hosting platform
+- `ONKING_CUPID_CARD_TEMPLATE_BASE_URL` is optional
 
-1. **Production website origin (verified from owner)** — `https://onking1510u.netlify.app` (the member page is `/member.html`). The API now allows this exact origin by default; additional origins can be added through comma-separated `DASHBOARD_ORIGINS`. The website Card Studio requires Discord OAuth scopes `identify guilds`. No wildcard CORS is used.
-2. **Host/API address (not yet live-verified)** — the website config currently points to `https://onking-bot.hostrix.website`. Confirm that Hostrix routes this domain to the Node API and maps its assigned port correctly; the website URL alone cannot prove API routing.
-3. **Website application ID** — configure the Discord Application ID in the website only after verifying the correct application. The current website config has `botClientId` blank. Never put the bot token in frontend code.
-4. **Authorization** — test Owner, Admin, and ordinary-member denial when live testing is approved. Keep the API's server-side Supabase session and `user_roles` checks.
-5. **Discord permissions** — verify bot permissions and selected guild/channel behavior using a controlled test after approval.
-6. **API resilience** — review rate limiting, request-size handling, readiness behavior, and useful error responses before exposing the API publicly.
-7. **Music removal** — verify no music command registrations, playback handlers, music module, or `play-dl` dependency remain.
-8. **Data safety** — confirm backup/restore procedures for Sweet Match, Cupid, voice-presence, and `on-king-card-settings.json` before any deployment that changes persistence.
+Never put Discord bot tokens, sync secrets, Gemini keys, Supabase service-role keys, or Discord OAuth client secrets in Git or browser files.
 
-## 4. CI / static verification
+## Required Netlify environment
 
-GitHub Actions runs `npm run check` on pushes and pull requests. This checks JavaScript syntax only; it does not install or run the bot, connect to Discord, contact Supabase, or prove Hostrix routing.
+- `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`)
+- `DISCORD_CLIENT_ID` (public Discord application ID only)
+- `ONKING_BOT_API_URL` (HTTPS base URL of the Enzonic Dashboard API; required for member Discord linking and Arthur website chat)
+- Optional: `SUPABASE_URL`, `ONKING_SITE_URL`, `DISCORD_REDIRECT_URI`
 
-Run locally:
+Netlify runs `node scripts/build-config.js` and generates the ignored `supabase-config.js`. Never set `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `DISCORD_SYNC_SECRET`, or a Supabase service-role key in this browser configuration.
 
-```sh
-npm run check
-```
+The Supabase Discord identity provider must be enabled for Profile linking. Add `https://onking1510u.netlify.app/profile.html` to Supabase Auth Redirect URLs. The Discord OAuth application must include the configured Dashboard callback URL.
 
-## 5. Offline development and release checklist
+## Discord permissions and live prerequisites
 
-- [ ] Keep the bot offline during code review and static checks.
-- [ ] Never run `node index.js` or Hostrix Start/Restart without explicit owner approval.
-- [ ] Never commit secrets or paste credentials into chat.
-- [ ] Review diffs before replacing any existing source file.
-- [ ] Preserve existing JSON data including `on-king-card-settings.json` and Supabase schema/RLS/policies.
-- [ ] Verify CI syntax checks.
-- [ ] Verify Hostrix environment-variable names and startup configuration without starting the process.
-- [ ] Obtain explicit owner approval before the first live start/API test.
-- [ ] After approval, test API health, Owner/Admin access, ordinary-member denial, channel list, presence update, and message sending.
-- [ ] Only merge to the default branch after review and a successful test plan.
+- **Presence monitor:** the current code intentionally does not enable `GatewayIntentBits.GuildPresences`. The API returns an explicit unavailable status. Enable Presence Intent in Discord Developer Portal first; only then add the code intent and test. Do not add the code intent while the portal setting is disabled.
+- **ON KING Security:** the bot needs Manage Messages in monitored channels and View Channel/Send Messages in the private alert channel. The system revalidates alert-channel privacy before deleting.
+- **Admin Logs:** log channels must remain private to Owner/Admin and the bot. Grant View Audit Log if actor attribution is required; otherwise logs clearly indicate the actor could not be identified.
+- **CUPID:** the bot needs View Channel, Send Messages, and Embed Links in the four configured text channels.
+- **Sweet Match:** the bot needs panel send/embed permissions plus View Channel, Manage Channels, and Move Members in the selected voice category.
+- **Voice Presence:** the bot needs View Channel and Connect in the selected voice channel.
+- **Gang roles:** the bot needs Manage Roles and its highest role must remain above the generated gang roles. Gang roles are created without permissions; Owner/Admin roles are not changed.
+- **Discord member linking:** members must link their existing Supabase account to their Discord identity and be present in the configured primary guild.
 
-## 6. Important current limitation
+## Runtime data files — preserve on every update
 
-The production website origin `https://onking1510u.netlify.app` is included in the API's exact CORS allowlist. The API domain and Hostrix routing still require live verification. The current Dashboard API is started by `startDashboardApi(client)` inside `index.js`, immediately before `client.login(token)`. This means starting the current process for a live API test also attempts to log the bot in to Discord. There is not yet a verified independent API-only mode. Do not start it merely to test `/health`; design and review an isolated API mode first, or wait for explicit approval to bring the bot online.
+The following are runtime data/configuration files and must not be overwritten with empty files or committed:
 
-## 8. Read-only Supabase connection check
+- `on-king-cupid-data.json`
+- `sweet-match-config.json`
+- `on-king-arthur-data.json`
+- `on-king-security-config.json`
+- `onking-admin-logs.json`
+- `on-king-card-settings.json`
 
-- [x] Add authenticated Owner/Admin endpoint: `GET /api/system/connection-check`.
-- [x] Check Supabase Auth health and the PostgREST API root in parallel.
-- [x] Return per-service status, HTTP status, response time, and a safe timeout/network error category.
-- [x] Keep the check read-only: it does not query or modify application tables, change schema, or alter RLS/policies.
-- [x] Use the Dashboard label **“ตรวจการเชื่อมต่อ”**; do not expose Supabase keys or bearer tokens in the response.
-- [ ] Connect the website Dashboard button to this endpoint and verify Owner/Admin access in an approved live test.
+## Static validation and remaining live tests
 
-## 7. CUPID Card Studio implementation status (feature branch)
-
-- [x] Add PNG card renderer with member avatars, names, relationship date, and guild-specific theme values.
-- [x] Add API endpoints for listing owner-managed bot guilds and reading/saving per-guild card settings.
-- [x] Enforce actual Discord guild owner status server-side; do not trust client-side role labels.
-- [x] Add card renderer to static JavaScript syntax checks.
-- [ ] Run GitHub Actions and review the pull request.
-- [ ] Configure Hostrix CORS for the exact website origin and preserve the new JSON settings file.
-- [ ] Verify Discord OAuth `identify guilds` linking, owner/non-owner denial, PNG rendering, and Discord message updates in a controlled test.
-- [ ] Deploy/Restart Hostrix and confirm live health only after the owner-approved deployment window.
-
-## 9. Arthur AI Security — report-only implementation (feature branch)
-
-- [x] Add a separate `arthur-security.js` service; it is not part of normal Arthur AI Chat.
-- [x] Inspect message URLs using deterministic, local indicators only (HTTP, URL credentials, IP-literal hosts, Punycode, known shorteners, selected high-risk TLDs, and unusually long hostnames).
-- [x] Never label an unchecked link as safe. Links without a deterministic warning are reported as **unverified**, not safe.
-- [x] Send link findings to a per-guild report channel when configured. The original message is not deleted and the member is not punished.
-- [x] Add a read-only per-guild baseline report for bot permissions and report-channel configuration, with findings and recommendations.
-- [x] Add Dashboard API endpoints: `GET /api/arthur-security/report`, `GET /api/arthur-security/config`, and `POST /api/arthur-security/config`.
-- [x] Require a linked Discord account with Administrator, Manage Server, or guild-owner access for the selected guild. Report channels must be hidden from @everyone and allow the bot to send messages.
-- [x] Store report-channel configuration separately by guild in `on-king-arthur-security.json`.
-- [x] Add the new module to `npm run check`.
-- [ ] Connect the website Dashboard UI to the Arthur Security report/config endpoints.
-- [ ] Run GitHub Actions syntax checks and inspect the complete diff.
-- [ ] Perform controlled live tests only after explicit approval.
-
-### Arthur Security limitations and safety boundary
-
-This is an initial local heuristic, not a malware reputation service, URL detonation sandbox, or guarantee of safety. It does not fetch arbitrary websites, follow redirects, execute page scripts, or send URLs to a third-party scanning service. A link reported as unverified may still be malicious. Arthur Security is report-only: it does not delete messages, timeout/ban members, change roles, modify server settings, or operate Firewall enforcement. The baseline report checks only the listed bot permissions and report-channel configuration; it does not claim to scan every role, channel override, webhook, or server vulnerability. The configured report channel must be private from @everyone and should be restricted to trusted administrators.
-
-#### Follow-up hardening
-
-- Link-report notifications are rate-limited per guild/member (30 seconds) with bounded in-memory tracking to reduce alert-channel flooding.
-- Before reporting, the Dashboard fetches the selected guild's channels so the configured report-channel state is checked against current channel data.
-- Report-channel validation rejects @everyone visibility, non-administrator role visibility grants, and individual-member visibility grants other than the guild owner and bot. The bot must also have Send Messages.
-- These checks validate the configured report destination; they do not inspect every other channel or role in the guild.
+- GitHub Actions runs `npm run check`; it checks JavaScript syntax and selected module/config isolation smoke tests. It does not log into Discord or change production.
+- Website CI checks JavaScript syntax, Netlify config generation, and required dashboard hooks.
+- A passing CI run does not prove live Discord permissions, Supabase OAuth linking, Edge Function behavior, Netlify environment variables, or Hostrix routing.
+- Before release, complete controlled staging tests for: ordinary-member denial, Owner/Admin access, member Discord linking, gang creation/role mapping/member add-remove in both directions, ON KING Security delete/alert/exemptions, private Admin Logs, CUPID panels, Sweet Match room creation, Voice Presence, card rendering, and Arthur web/Discord chat.
+- Keep both PRs in draft until those checks are complete. No production deploy or merge is authorized by this status document.
