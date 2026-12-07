@@ -11,6 +11,21 @@ const { buildGuildReport, getGuildConfig, setReportChannel } = require("./arthur
 const PORT = Number(process.env.PORT || 8080);
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "";
+const DISCORD_SYNC_SECRET = process.env.DISCORD_SYNC_SECRET || "";
+const MEMBER_SYNC_URL = SUPABASE_URL + "/functions/v1/discord-member-sync";
+
+async function callMemberSync(payload) {
+  if (!DISCORD_SYNC_SECRET) throw Object.assign(new Error("ยังไม่ได้ตั้ง DISCORD_SYNC_SECRET ใน Environment ของบอท"), { status: 503 });
+  const response = await fetch(MEMBER_SYNC_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-onking-sync-secret": DISCORD_SYNC_SECRET },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(result.error || "Discord member sync function failed"), { status: 502 });
+  return result;
+}
 const DEFAULT_DASHBOARD_ORIGINS = ["https://onking1510u.netlify.app"];
 const ALLOWED_ORIGINS = [...new Set([
   ...DEFAULT_DASHBOARD_ORIGINS,
@@ -447,6 +462,102 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       }
       await voicePresence.setPermanentVoiceMute(guildId, body.muted);
       return sendJson(response, 200, { ok: true, muted: body.muted, message: body.muted ? "ปิดไมค์บอทแล้ว" : "เปิดไมค์บอทแล้ว" }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/gang-role-map") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      getGuild(client, guildId);
+      const result = await callMemberSync({ action: "get_gang_role_map", guild_id: guildId });
+      return sendJson(response, 200, { ok: true, roles: result.roles || {} }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/gang-role-map") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const gangId = String(body.gangId || "");
+      const roleName = String(body.roleName || "").trim().slice(0, 100);
+      const guild = getGuild(client, guildId);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId)) {
+        return sendJson(response, 400, { error: "รหัสแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
+      }
+      if (!roleName || ["owner", "admin", "administrator", "everyone", "@everyone"].includes(roleName.toLowerCase())) {
+        return sendJson(response, 400, { error: "ชื่อแก๊งค์ว่างหรือเป็นชื่อยศสงวน Owner/Admin" }, allowedOrigin);
+      }
+      const mappings = await callMemberSync({ action: "get_gang_role_map", guild_id: guildId });
+      const existingMap = mappings.roles?.[gangId];
+      const botMember = guild.members.me || await guild.members.fetchMe();
+      let role = existingMap?.role_id ? await guild.roles.fetch(String(existingMap.role_id)).catch(() => null) : null;
+      let created = false;
+      if (role) {
+        if (role.managed || role.id === guild.id || role.permissions.bitfield !== 0n) {
+          return sendJson(response, 409, { error: "ยศที่ผูกกับแก๊งค์นี้มีสิทธิ์พิเศษหรือถูกจัดการอยู่ จึงไม่แก้ไขเพื่อป้องกัน Owner/Admin" }, allowedOrigin);
+        }
+        if (role.position >= botMember.roles.highest.position) {
+          return sendJson(response, 403, { error: "กรุณาย้ายยศสูงสุดของ ON KING BOT ให้อยู่เหนือยศแก๊งค์ก่อน" }, allowedOrigin);
+        }
+        if (role.name !== roleName) role = await role.edit({ name: roleName, color: 0xD4AF37, reason: "ON KING gang role mapping" });
+      } else {
+        role = await guild.roles.create({
+          name: roleName,
+          color: 0xD4AF37,
+          permissions: [],
+          mentionable: false,
+          hoist: false,
+          reason: "ON KING gang role mapping"
+        });
+        created = true;
+      }
+      try {
+        await callMemberSync({ action: "set_gang_role", guild_id: guildId, gang_id: gangId, role_id: role.id, role_name: role.name });
+      } catch (error) {
+        if (created) await role.delete("Rollback: failed to save ON KING gang role mapping").catch(() => {});
+        throw error;
+      }
+      return sendJson(response, 200, {
+        ok: true,
+        gangId,
+        role: { id: role.id, name: role.name, color: role.hexColor },
+        message: "สร้าง/อัปเดตยศ Discord สำหรับแก๊งค์แล้ว โดยไม่เปลี่ยนสิทธิ์ Owner/Admin"
+      }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/gang-member-sync") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const gangId = String(body.gangId || "");
+      const userId = String(body.userId || "");
+      const action = String(body.action || "");
+      const guild = getGuild(client, guildId);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(gangId) ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId) ||
+          !["add", "remove"].includes(action)) {
+        return sendJson(response, 400, { error: "ข้อมูลสมาชิกแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
+      }
+      const [resolved, mappings] = await Promise.all([
+        callMemberSync({ action: "resolve_gang_member", guild_id: guildId, gang_id: gangId, user_id: userId, member_action: action }),
+        callMemberSync({ action: "get_gang_role_map", guild_id: guildId })
+      ]);
+      const mappedRole = mappings.roles?.[gangId]?.role_id;
+      if (!mappedRole) return sendJson(response, 404, { error: "แก๊งค์นี้ยังไม่ได้สร้าง/ผูกยศ Discord ใน Dashboard" }, allowedOrigin);
+      const role = await guild.roles.fetch(String(mappedRole)).catch(() => null);
+      if (!role || role.managed || role.id === guild.id || role.permissions.bitfield !== 0n) {
+        return sendJson(response, 409, { error: "ไม่พบยศแก๊งค์ที่ปลอดภัยใน Discord กรุณาสร้าง/ผูกยศใหม่" }, allowedOrigin);
+      }
+      const botMember = guild.members.me || await guild.members.fetchMe();
+      if (role.position >= botMember.roles.highest.position) return sendJson(response, 403, { error: "ยศ ON KING BOT ต้องอยู่สูงกว่ายศแก๊งค์" }, allowedOrigin);
+      const member = await guild.members.fetch(String(resolved.discord_user_id)).catch(() => null);
+      if (!member) return sendJson(response, 404, { error: "ไม่พบสมาชิกที่เชื่อมบัญชี Discord ในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+      if (action === "add" && !member.roles.cache.has(role.id)) await member.roles.add(role, "ON KING website gang membership sync");
+      if (action === "remove" && member.roles.cache.has(role.id)) await member.roles.remove(role, "ON KING website gang membership sync");
+      return sendJson(response, 200, {
+        ok: true,
+        action,
+        discordUserId: member.id,
+        roleId: role.id,
+        message: action === "add" ? "เพิ่มยศแก๊งค์ให้สมาชิกแล้ว" : "นำยศแก๊งค์ออกจากสมาชิกแล้ว"
+      }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/config-channels") {
