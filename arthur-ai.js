@@ -305,6 +305,26 @@ function createArthurAI(options = {}) {
     return true;
   }
 
+  async function chat(guildId, userId, userText) {
+    const text = String(userText || "").trim();
+    if (!apiKey) throw Object.assign(new Error("ระบบ AI ยังไม่ได้ตั้งค่า GEMINI_API_KEY"), { status: 503 });
+    if (!text) throw Object.assign(new Error("กรุณาพิมพ์ข้อความก่อนส่ง"), { status: 400 });
+    if (text.length > maxInputChars) throw Object.assign(new Error("ข้อความยาวเกิน " + maxInputChars + " ตัวอักษร"), { status: 400 });
+    const key = scopedKey(guildId, userId);
+    const now = Date.now();
+    if (now - (lastRequestAt.get(key) || 0) < cooldownMs) {
+      throw Object.assign(new Error("กรุณารอสักครู่ก่อนส่งข้อความถัดไป"), { status: 429 });
+    }
+    lastRequestAt.set(key, now);
+    const quota = consumeQuota(guildId, userId);
+    if (quota === "global") throw Object.assign(new Error("วันนี้เซิร์ฟเวอร์นี้ใช้โควตา Arthur AI ครบ 100 ข้อความแล้ว"), { status: 429 });
+    if (quota === "storage") throw Object.assign(new Error("ระบบบันทึกโควตาขัดข้อง กรุณาลองใหม่ภายหลัง"), { status: 503 });
+    const answer = await callGemini(guildId, userId, text);
+    const config = getGuildConfig(guildId);
+    const todayUsage = config.usage.date === getThailandDate() ? Number(config.usage.total || 0) : 0;
+    return { answer, dailyUsage: todayUsage, remainingToday: Math.max(0, globalDailyLimit - todayUsage) };
+  }
+
   function setChannel(targetChannelId, guildId) {
     const nextChannelId = String(targetChannelId || "").trim();
     if (!/^\d{15,25}$/.test(nextChannelId)) throw new Error("Invalid Discord channel ID");
@@ -339,7 +359,7 @@ function createArthurAI(options = {}) {
     };
   }
 
-  return { handleMessage, setChannel, getStatus };
+  return { handleMessage, chat, setChannel, getStatus };
 }
 
 module.exports = { createArthurAI };
