@@ -117,3 +117,10 @@ The production website origin `https://onking1510u.netlify.app` is included in t
 ### Arthur Security limitations and safety boundary
 
 This is an initial local heuristic, not a malware reputation service, URL detonation sandbox, or guarantee of safety. It does not fetch arbitrary websites, follow redirects, execute page scripts, or send URLs to a third-party scanning service. A link reported as unverified may still be malicious. Arthur Security is report-only: it does not delete messages, timeout/ban members, change roles, modify server settings, or operate Firewall enforcement. The baseline report checks only the listed bot permissions and report-channel configuration; it does not claim to scan every role, channel override, webhook, or server vulnerability. The configured report channel must be private from @everyone and should be restricted to trusted administrators.
+
+#### Follow-up hardening
+
+- Link-report notifications are rate-limited per guild/member (30 seconds) with bounded in-memory tracking to reduce alert-channel flooding.
+- Before reporting, the Dashboard fetches the selected guild's channels so the configured report-channel state is checked against current channel data.
+- Report-channel validation rejects @everyone visibility, non-administrator role visibility grants, and individual-member visibility grants other than the guild owner and bot. The bot must also have Send Messages.
+- These checks validate the configured report destination; they do not inspect every other channel or role in the guild.
