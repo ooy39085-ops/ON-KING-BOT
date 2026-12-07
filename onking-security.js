@@ -151,10 +151,17 @@ function createOnKingSecurity(client) {
     const previousAction = recentAction.get(actionKey) || 0;
     const notify = Date.now() - previousAction > 15000;
     recentAction.set(actionKey, Date.now());
+    const alertChannel = await message.guild.channels.fetch(config.alertChannelId).catch(() => null);
+    const botMember = message.guild.members.me || await message.guild.members.fetchMe().catch(() => null);
+    if (!alertChannel || alertChannel.guildId !== guildId || !alertChannel.isTextBased() ||
+        !botMember || !alertChannel.permissionsFor(botMember)?.has("SendMessages")) {
+      console.warn("[ON KING SECURITY] งดดำเนินการ เพราะห้องแจ้งเตือนหรือสิทธิ์ส่งรายงานไม่พร้อม:", guildId);
+      return false;
+    }
+
     let deleted = false;
     try {
-      const botMember = message.guild.members.me || await message.guild.members.fetchMe().catch(() => null);
-      if (botMember && message.channel.permissionsFor(botMember)?.has("ManageMessages")) {
+      if (message.channel.permissionsFor(botMember)?.has("ManageMessages")) {
         await message.delete();
         deleted = true;
       }
@@ -162,7 +169,6 @@ function createOnKingSecurity(client) {
       console.error("[ON KING SECURITY] ลบข้อความไม่สำเร็จ:", error.message);
     }
 
-    const alertChannel = await message.guild.channels.fetch(config.alertChannelId).catch(() => null);
     if (notify && config.dmNotice) {
       await message.author.send("⚠️ ON KING SECURITY แจ้งเตือน\nข้อความของคุณถูกตรวจพบว่า: " + reason + (deleted ? " และระบบลบข้อความแล้ว" : " แต่บอทยังไม่มีสิทธิ์ลบข้อความในห้องนี้") + "\nกรุณาปฏิบัติตามกฎของเซิร์ฟเวอร์ครับ").catch(() => {});
     }
