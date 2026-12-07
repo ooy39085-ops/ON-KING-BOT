@@ -194,7 +194,7 @@ function getGuild(client, guildId) {
   return guild;
 }
 
-async function handleRequest(request, response, client) {
+async function handleRequest(request, response, client, arthurAI) {
   const requestUrl = new URL(request.url, "http://localhost");
   const origin = request.headers.origin || "";
   const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "";
@@ -310,6 +310,42 @@ async function handleRequest(request, response, client) {
         total,
         counts,
         updatedAt: new Date().toISOString()
+      }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/arthur-ai/config") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      getGuild(client, guildId);
+      if (!arthurAI || typeof arthurAI.getStatus !== "function") {
+        return sendJson(response, 503, { error: "Arthur AI service is not ready" }, allowedOrigin);
+      }
+      return sendJson(response, 200, { ok: true, config: arthurAI.getStatus(guildId) }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/arthur-ai/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const guild = getGuild(client, guildId);
+      const channelId = String(body.channelId || "");
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+        return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+      }
+      const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      const permissions = botMember ? channel.permissionsFor(botMember) : null;
+      if (!permissions?.has(["ViewChannel", "SendMessages", "ReadMessageHistory"])) {
+        return sendJson(response, 400, { error: "ON KING BOT ต้องมีสิทธิ์ View Channel, Send Messages และ Read Message History ในห้องนี้" }, allowedOrigin);
+      }
+      if (!arthurAI || typeof arthurAI.setChannel !== "function") {
+        return sendJson(response, 503, { error: "Arthur AI service is not ready" }, allowedOrigin);
+      }
+      const savedChannelId = arthurAI.setChannel(channel.id, guild.id);
+      return sendJson(response, 200, {
+        ok: true,
+        channelId: savedChannelId,
+        config: arthurAI.getStatus(guild.id),
+        message: "บันทึกห้อง ARTHUR AI สำหรับเซิร์ฟเวอร์นี้แล้ว"
       }, allowedOrigin);
     }
 
@@ -458,9 +494,9 @@ async function handleRequest(request, response, client) {
   }
 }
 
-function startDashboardApi(client) {
+function startDashboardApi(client, arthurAI) {
   const server = http.createServer((request, response) => {
-    handleRequest(request, response, client).catch(error => {
+    handleRequest(request, response, client, arthurAI).catch(error => {
       console.error("Dashboard API request failed:", error.message);
       if (!response.headersSent) sendJson(response, 500, { error: "เกิดข้อผิดพลาดภายใน Dashboard API" });
       else response.end();
