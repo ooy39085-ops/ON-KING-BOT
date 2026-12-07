@@ -194,7 +194,7 @@ function getGuild(client, guildId) {
   return guild;
 }
 
-async function handleRequest(request, response, client, arthurAI) {
+async function handleRequest(request, response, client, arthurAI, onKingSecurity) {
   const requestUrl = new URL(request.url, "http://localhost");
   const origin = request.headers.origin || "";
   const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "";
@@ -349,6 +349,71 @@ async function handleRequest(request, response, client, arthurAI) {
       }, allowedOrigin);
     }
 
+    if (request.method === "GET" && requestUrl.pathname === "/api/security/config") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      getGuild(client, guildId);
+      if (!onKingSecurity || typeof onKingSecurity.getConfig !== "function") {
+        return sendJson(response, 503, { error: "ON KING Security service is not ready" }, allowedOrigin);
+      }
+      return sendJson(response, 200, { ok: true, config: onKingSecurity.getConfig(guildId) }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/security/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const guild = getGuild(client, guildId);
+      const alertChannelId = String(body.alertChannelId || "");
+      if (body.enabled !== false && !alertChannelId) {
+        return sendJson(response, 400, { error: "กรุณาเลือกห้องแจ้งเตือนส่วนตัวก่อนเปิด ON KING SECURITY" }, allowedOrigin);
+      }
+      if (alertChannelId) {
+        const channel = await guild.channels.fetch(alertChannelId).catch(() => null);
+        if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+          return sendJson(response, 400, { error: "กรุณาเลือกห้องแจ้งเตือนข้อความในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+        }
+        const everyoneCanView = channel.permissionsFor(guild.roles.everyone)?.has("ViewChannel");
+        const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
+        const botCanSend = botMember && channel.permissionsFor(botMember)?.has(["ViewChannel", "SendMessages"]);
+        const unsafeRoleAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite => {
+          if (overwrite.type !== 0 || overwrite.id === guild.roles.everyone.id || !overwrite.allow.has("ViewChannel")) return false;
+          const role = guild.roles.cache.get(overwrite.id);
+          return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
+        });
+        const unsafeMemberAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite =>
+          overwrite.type === 1 && overwrite.id !== client.user.id && overwrite.id !== guild.ownerId && overwrite.allow.has("ViewChannel")
+        );
+        if (everyoneCanView !== false || unsafeRoleAccess || unsafeMemberAccess) {
+          return sendJson(response, 400, { error: "ห้องแจ้งเตือนต้องเป็นห้องส่วนตัวที่เห็นได้เฉพาะ Owner, Admin/Manage Server และบอท" }, allowedOrigin);
+        }
+        if (!botCanSend) {
+          return sendJson(response, 400, { error: "ON KING BOT ต้องมีสิทธิ์ View Channel และ Send Messages ในห้องแจ้งเตือน" }, allowedOrigin);
+        }
+      }
+      const exemptions = Array.isArray(body.exemptChannelIds) ? body.exemptChannelIds : [];
+      for (const channelId of exemptions) {
+        const channel = await guild.channels.fetch(String(channelId)).catch(() => null);
+        if (!channel || channel.guildId !== guild.id) {
+          return sendJson(response, 400, { error: "รายการห้องยกเว้นมีห้องที่ไม่อยู่ในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+        }
+      }
+      if (!onKingSecurity || typeof onKingSecurity.setConfig !== "function") {
+        return sendJson(response, 503, { error: "ON KING Security service is not ready" }, allowedOrigin);
+      }
+      const config = onKingSecurity.setConfig(guildId, body);
+      const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      const missingManageMessages = [...guild.channels.cache.values()]
+        .filter(channel => channel.isTextBased() && typeof channel.permissionsFor === "function" &&
+          !config.exemptChannelIds.includes(channel.id) && !channel.permissionsFor(botMember)?.has("ManageMessages"))
+        .map(channel => channel.name).slice(0, 20);
+      return sendJson(response, 200, {
+        ok: true,
+        config,
+        missingManageMessages,
+        message: "บันทึกการตั้งค่า ON KING SECURITY สำหรับเซิร์ฟเวอร์นี้แล้ว"
+      }, allowedOrigin);
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/api/arthur-security/report") {
       const guildId = requestUrl.searchParams.get("guildId");
       const access = await requireDiscordGuildManager(request, client, guildId);
@@ -494,9 +559,9 @@ async function handleRequest(request, response, client, arthurAI) {
   }
 }
 
-function startDashboardApi(client, arthurAI) {
+function startDashboardApi(client, arthurAI, onKingSecurity) {
   const server = http.createServer((request, response) => {
-    handleRequest(request, response, client, arthurAI).catch(error => {
+    handleRequest(request, response, client, arthurAI, onKingSecurity).catch(error => {
       console.error("Dashboard API request failed:", error.message);
       if (!response.headersSent) sendJson(response, 500, { error: "เกิดข้อผิดพลาดภายใน Dashboard API" });
       else response.end();
