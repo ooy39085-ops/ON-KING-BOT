@@ -301,6 +301,17 @@ async function handleRequest(request, response, client) {
         if (everyoneCanView !== false) {
           return sendJson(response, 400, { error: "ห้องรายงานต้องเป็นห้องส่วนตัวที่ @everyone มองไม่เห็น" }, allowedOrigin);
         }
+        const unsafeRoleAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite => {
+          if (overwrite.type !== 0 || overwrite.id === access.botGuild.roles.everyone.id || !overwrite.allow.has("ViewChannel")) return false;
+          const role = access.botGuild.roles.cache.get(overwrite.id);
+          return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
+        });
+        const unsafeMemberAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite =>
+          overwrite.type === 1 && overwrite.id !== client.user.id && overwrite.id !== access.botGuild.ownerId && overwrite.allow.has("ViewChannel")
+        );
+        if (unsafeRoleAccess || unsafeMemberAccess) {
+          return sendJson(response, 400, { error: "ห้องรายงานต้องให้เห็นได้เฉพาะ Owner, Admin/Manage Server และตัวบอทเท่านั้น" }, allowedOrigin);
+        }
         if (!botCanSend) {
           return sendJson(response, 400, { error: "ON KING BOT ไม่มีสิทธิ์ Send Messages ในห้องนี้" }, allowedOrigin);
         }
