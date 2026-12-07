@@ -296,6 +296,14 @@ async function handleRequest(request, response, client) {
         if (!channel || channel.guildId !== access.botGuild.id || !channel.isTextBased() || typeof channel.send !== "function") {
           return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความในเซิร์ฟเวอร์นี้" }, allowedOrigin);
         }
+        const everyoneCanView = channel.permissionsFor(access.botGuild.roles.everyone)?.has("ViewChannel");
+        const botCanSend = channel.permissionsFor(access.botGuild.members.me)?.has("SendMessages");
+        if (everyoneCanView !== false) {
+          return sendJson(response, 400, { error: "ห้องรายงานต้องเป็นห้องส่วนตัวที่ @everyone มองไม่เห็น" }, allowedOrigin);
+        }
+        if (!botCanSend) {
+          return sendJson(response, 400, { error: "ON KING BOT ไม่มีสิทธิ์ Send Messages ในห้องนี้" }, allowedOrigin);
+        }
       }
       const config = setReportChannel(guildId, channelId);
       return sendJson(response, 200, { ok: true, config, message: "บันทึกห้องรายงาน Arthur Security แล้ว" }, allowedOrigin);
