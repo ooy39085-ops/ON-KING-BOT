@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
 const CARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-card-settings.json");
+const { buildGuildReport, getGuildConfig, setReportChannel } = require("./arthur-security");
 
 const PORT = Number(process.env.PORT || 8080);
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -141,6 +142,17 @@ async function getDiscordLinkedUser(request) {
   const guilds = await guildResponse.json();
   return { user, discordMe, guilds: Array.isArray(guilds) ? guilds : [] };
 }
+async function requireDiscordGuildManager(request, client, guildId) {
+  const actor = await getDiscordLinkedUser(request);
+  const guild = actor.guilds.find(item => item.id === String(guildId));
+  if (!guild) { const e = new Error("บัญชี Discord นี้ไม่ได้อยู่ในเซิร์ฟเวอร์ที่เลือก"); e.status = 403; throw e; }
+  const permissions = BigInt(String(guild.permissions || "0"));
+  const isManager = guild.owner === true || (permissions & 8n) === 8n || (permissions & 32n) === 32n;
+  if (!isManager) { const e = new Error("ต้องเป็นเจ้าของเซิร์ฟเวอร์หรือมีสิทธิ์ Administrator / Manage Server"); e.status = 403; throw e; }
+  const botGuild = client.guilds.cache.get(String(guildId));
+  if (!botGuild) { const e = new Error("ยังไม่พบ ON KING BOT ในเซิร์ฟเวอร์นี้ กรุณาเพิ่มบอทก่อน"); e.status = 404; throw e; }
+  return { ...actor, botGuild };
+}
 async function requireDiscordGuildOwner(request, client, guildId) {
   const actor = await getDiscordLinkedUser(request);
   const guild = actor.guilds.find(item => item.id === String(guildId));
@@ -258,6 +270,35 @@ async function handleRequest(request, response, client) {
         memberCount: guildList.reduce((total, guild) => total + guild.memberCount, 0),
         guilds: guildList
       }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/arthur-security/report") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      const access = await requireDiscordGuildManager(request, client, guildId);
+      const report = buildGuildReport(access.botGuild);
+      return sendJson(response, 200, { ok: true, report }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/arthur-security/config") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      await requireDiscordGuildManager(request, client, guildId);
+      return sendJson(response, 200, { ok: true, config: getGuildConfig(guildId) }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/arthur-security/config") {
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const access = await requireDiscordGuildManager(request, client, guildId);
+      enforceMutationLimit(request, access.user.id);
+      const channelId = String(body.reportChannelId || "");
+      if (channelId) {
+        const channel = await access.botGuild.channels.fetch(channelId).catch(() => null);
+        if (!channel || channel.guildId !== access.botGuild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+          return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+        }
+      }
+      const config = setReportChannel(guildId, channelId);
+      return sendJson(response, 200, { ok: true, config, message: "บันทึกห้องรายงาน Arthur Security แล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/channels") {
