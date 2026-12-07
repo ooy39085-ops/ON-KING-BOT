@@ -98,3 +98,22 @@ The production website origin `https://onking1510u.netlify.app` is included in t
 - [ ] Configure Hostrix CORS for the exact website origin and preserve the new JSON settings file.
 - [ ] Verify Discord OAuth `identify guilds` linking, owner/non-owner denial, PNG rendering, and Discord message updates in a controlled test.
 - [ ] Deploy/Restart Hostrix and confirm live health only after the owner-approved deployment window.
+
+## 9. Arthur AI Security — report-only implementation (feature branch)
+
+- [x] Add a separate `arthur-security.js` service; it is not part of normal Arthur AI Chat.
+- [x] Inspect message URLs using deterministic, local indicators only (HTTP, URL credentials, IP-literal hosts, Punycode, known shorteners, selected high-risk TLDs, and unusually long hostnames).
+- [x] Never label an unchecked link as safe. Links without a deterministic warning are reported as **unverified**, not safe.
+- [x] Send link findings to a per-guild report channel when configured. The original message is not deleted and the member is not punished.
+- [x] Add a read-only per-guild baseline report for bot permissions and report-channel configuration, with findings and recommendations.
+- [x] Add Dashboard API endpoints: `GET /api/arthur-security/report`, `GET /api/arthur-security/config`, and `POST /api/arthur-security/config`.
+- [x] Require a linked Discord account with Administrator, Manage Server, or guild-owner access for the selected guild. Report channels must be hidden from @everyone and allow the bot to send messages.
+- [x] Store report-channel configuration separately by guild in `on-king-arthur-security.json`.
+- [x] Add the new module to `npm run check`.
+- [ ] Connect the website Dashboard UI to the Arthur Security report/config endpoints.
+- [ ] Run GitHub Actions syntax checks and inspect the complete diff.
+- [ ] Perform controlled live tests only after explicit approval.
+
+### Arthur Security limitations and safety boundary
+
+This is an initial local heuristic, not a malware reputation service, URL detonation sandbox, or guarantee of safety. It does not fetch arbitrary websites, follow redirects, execute page scripts, or send URLs to a third-party scanning service. A link reported as unverified may still be malicious. Arthur Security is report-only: it does not delete messages, timeout/ban members, change roles, modify server settings, or operate Firewall enforcement. The baseline report checks only the listed bot permissions and report-channel configuration; it does not claim to scan every role, channel override, webhook, or server vulnerability. The configured report channel must be private from @everyone and should be restricted to trusted administrators.
