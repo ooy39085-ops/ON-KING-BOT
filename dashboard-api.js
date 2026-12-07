@@ -4,6 +4,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
+const { GatewayIntentBits } = require("discord.js");
 const CARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-card-settings.json");
 const { buildGuildReport, getGuildConfig, setReportChannel } = require("./arthur-security");
 
@@ -269,6 +270,46 @@ async function handleRequest(request, response, client) {
         guildCount: guilds.length,
         memberCount: guildList.reduce((total, guild) => total + guild.memberCount, 0),
         guilds: guildList
+      }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/guild-presences") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      const hasPresenceIntent = client.options.intents.has(GatewayIntentBits.GuildPresences);
+      if (!hasPresenceIntent) {
+        return sendJson(response, 200, {
+          ok: true,
+          available: false,
+          requiresPresenceIntent: true,
+          message: "ต้องเปิด Presence Intent ใน Discord Developer Portal และเปิด GuildPresences ในโค้ดบอทก่อน"
+        }, allowedOrigin);
+      }
+
+      try {
+        await guild.members.fetch({ withPresences: true });
+      } catch (error) {
+        return sendJson(response, 503, {
+          ok: false,
+          available: false,
+          message: "ดึง Presence จาก Discord ไม่สำเร็จ: " + String(error.message || error).slice(0, 180)
+        }, allowedOrigin);
+      }
+
+      const counts = { online: 0, idle: 0, dnd: 0, offline: 0 };
+      for (const presence of guild.presences.cache.values()) {
+        if (presence.status === "online") counts.online += 1;
+        else if (presence.status === "idle") counts.idle += 1;
+        else if (presence.status === "dnd") counts.dnd += 1;
+      }
+      const total = Number(guild.memberCount || guild.members.cache.size || 0);
+      counts.offline = Math.max(0, total - counts.online - counts.idle - counts.dnd);
+      return sendJson(response, 200, {
+        ok: true,
+        available: true,
+        onlineNow: counts.online + counts.idle + counts.dnd,
+        total,
+        counts,
+        updatedAt: new Date().toISOString()
       }, allowedOrigin);
     }
 
