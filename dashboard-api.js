@@ -275,6 +275,7 @@ async function handleRequest(request, response, client) {
     if (request.method === "GET" && requestUrl.pathname === "/api/arthur-security/report") {
       const guildId = requestUrl.searchParams.get("guildId");
       const access = await requireDiscordGuildManager(request, client, guildId);
+      await access.botGuild.channels.fetch().catch(() => null);
       const report = buildGuildReport(access.botGuild);
       return sendJson(response, 200, { ok: true, report }, allowedOrigin);
     }
