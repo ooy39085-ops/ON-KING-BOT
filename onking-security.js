@@ -62,15 +62,16 @@ function inspectUrl(rawUrl, config) {
   if (config.blockShortLinks && shorteners.some(domain => host === domain || host.endsWith("." + domain))) return "ลิงก์ย่อที่ต้องตรวจสอบ";
   if (config.blockSuspiciousLinks) {
     const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host);
+    const officialBrandDomain = {
+      discord: host === "discord.gg" || host === "discord.com" || host.endsWith(".discord.com"),
+      steam: ["steampowered.com", "steamcommunity.com"].some(domain => host === domain || host.endsWith("." + domain)),
+      roblox: host === "roblox.com" || host.endsWith(".roblox.com"),
+      paypal: host === "paypal.com" || host.endsWith(".paypal.com"),
+      google: host === "google.com" || host.endsWith(".google.com"),
+      microsoft: host === "microsoft.com" || host.endsWith(".microsoft.com")
+    };
     const suspiciousBrand = ["discord", "steam", "roblox", "paypal", "google", "microsoft"].some(brand =>
-      host.includes(brand) && !(
-        (brand === "discord" && (host === "discord.com" || host === "discord.gg")) ||
-        (brand === "steam" && (host === "steampowered.com" || host === "steamcommunity.com")) ||
-        (brand === "roblox" && host === "roblox.com") ||
-        (brand === "paypal" && host === "paypal.com") ||
-        (brand === "google" && host === "google.com") ||
-        (brand === "microsoft" && host === "microsoft.com")
-      )
+      host.includes(brand) && !officialBrandDomain[brand]
     );
     if (url.username || url.password) return "URL มีข้อมูลผู้ใช้แฝงในที่อยู่";
     if (host.startsWith("xn--") || host.includes(".xn--")) return "โดเมนใช้รูปแบบ Punycode";
@@ -129,6 +130,16 @@ function createOnKingSecurity(client) {
       const normalized = content.toLowerCase().replace(/\s+/g, " ").trim();
       record.contents.push({ value: normalized, time: now });
       recentActivity.set(key, record);
+      if (recentActivity.size > 5000) {
+        for (const [oldKey, oldRecord] of recentActivity) {
+          if (!oldRecord.times.length && !oldRecord.contents.length) recentActivity.delete(oldKey);
+        }
+      }
+      if (recentAction.size > 5000) {
+        for (const [oldKey, timestamp] of recentAction) {
+          if (now - timestamp > 60000) recentAction.delete(oldKey);
+        }
+      }
       if (record.times.length >= config.maxMessages) reason = "ส่งข้อความถี่เกินกำหนด";
       const duplicates = record.contents.filter(item => item.value === normalized).length;
       if (!reason && duplicates >= config.maxDuplicate) reason = "ส่งข้อความซ้ำหลายครั้ง";
