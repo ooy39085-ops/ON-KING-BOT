@@ -20,7 +20,6 @@ const {
 const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-presence");
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
-const music = require("./music");
 const { createArthurAI } = require("./arthur-ai");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
@@ -524,7 +523,6 @@ const commands = [
     )
     .toJSON(),
   ...cupid.commands,
-  ...music.commands,
 ];
 
 const rest = new REST({ version: "10" }).setToken(token);
@@ -638,7 +636,6 @@ async function syncAllGuildMembers(guild) {
 client.once(Events.ClientReady, async (readyClient) => {
   await cupid.restore(readyClient);
   console.log(`ON KING BOT ONLINE: ${readyClient.user.tag}`);
-  await music.initialize(readyClient).catch(error => console.error("ON KING MUSIC initialize failed:", error));
 
   readyClient.user.setPresence({
     activities: [{ name: "ON KING COMMUNITY", type: ActivityType.Watching }],
@@ -720,7 +717,6 @@ client.on(Events.GuildMemberRemove, async (member) => {
 
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
-    if (await music.handleInteraction(interaction, client)) return;
     if (await cupid.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
@@ -941,12 +937,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
-  try {
-    await music.handleVoiceStateUpdate(oldState, newState, client);
-  } catch (error) {
-    console.error("ON KING MUSIC voice-state handler error:", error);
-  }
-
   if (oldState.channelId && !newState.channelId) {
     const queued = await removeFromQueue(oldState.guild.id, oldState.id);
     if (queued) {
@@ -994,11 +984,6 @@ client.on(Events.ChannelDelete, (channel) => {
 });
 
 client.on(Events.MessageCreate, async (message) => {
-  try {
-    await music.handleMessage(message, client);
-  } catch (error) {
-    console.error("ON KING MUSIC request handler error:", error);
-  }
   try {
     await arthurAI.handleMessage(message);
   } catch (error) {
