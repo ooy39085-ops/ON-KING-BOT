@@ -1013,7 +1013,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
-  await adminLogs.onVoiceStateUpdate(oldState, newState);
+  adminLogs.onVoiceStateUpdate(oldState, newState).catch(error => console.error("[ON KING ADMIN LOGS] Voice event failed:", error.message));
   if (oldState.channelId && !newState.channelId) {
     const queued = await removeFromQueue(oldState.guild.id, oldState.id);
     if (queued) {
