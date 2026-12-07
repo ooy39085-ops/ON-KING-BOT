@@ -285,7 +285,20 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
   }
 
   try {
-    if (request.method === "POST" && requestUrl.pathname === "/api/member/link-discord") {
+    if (request.method === "POST" && requestUrl.pathname === "/api/arthur-ai/chat") {
+    const { user } = await getAuthenticatedUser(request);
+    enforceMutationLimit(request, user.id);
+    const body = await readJson(request);
+    const defaultGuild = await callMemberSync({ action: "get_gang_default_guild" });
+    const guildId = String(defaultGuild.guild_id || "");
+    if (!guildId) return sendJson(response, 409, { error: "ทีมงานยังไม่ได้กำหนดเซิร์ฟเวอร์หลักสำหรับ Arthur AI" }, allowedOrigin);
+    getGuild(client, guildId);
+    if (!arthurAI?.chat) return sendJson(response, 503, { error: "Arthur AI service is not ready" }, allowedOrigin);
+    const result = await arthurAI.chat(guildId, user.id, body.message);
+    return sendJson(response, 200, { ok: true, ...result }, allowedOrigin);
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/member/link-discord") {
     const { user } = await getAuthenticatedUser(request);
     enforceMutationLimit(request, user.id);
     const identities = Array.isArray(user.identities) ? user.identities : [];
