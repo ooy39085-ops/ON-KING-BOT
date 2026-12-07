@@ -769,7 +769,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
         const selectedChannel = interaction.options.getChannel("channel", true);
         try {
-          arthurAI.setChannel(selectedChannel.id);
+          arthurAI.setChannel(selectedChannel.id, interaction.guildId);
           await interaction.reply({ content: `ตั้งค่าห้อง ARTHUR AI สำเร็จแล้วครับ 👑\\nอาเธอร์จะตอบข้อความในห้อง ${selectedChannel} เท่านั้น`, ephemeral: true });
         } catch (error) {
           console.error("ตั้งค่าห้อง ARTHUR ไม่สำเร็จ:", error);
@@ -1042,7 +1042,7 @@ process.on("unhandledRejection", (error) => {
   console.error("Unhandled promise rejection:", error);
 });
 
-startDashboardApi(client);
+startDashboardApi(client, arthurAI);
 
 client.login(token).catch((error) => {
   console.error("เข้าสู่ระบบ Discord ไม่สำเร็จ:", error.message);
