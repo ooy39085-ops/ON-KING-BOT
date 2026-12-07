@@ -286,7 +286,7 @@ async function configureGuild(guildId, channelIds) {
   data.settings[id] = next;
   save();
   if (changed) {
-    await panel(channels.marriageRequestChannelId, "marriage").catch(async () => panel(channels.marriageRequestChannelId, "marriage"));
+    await panel(channels.marriageRequestChannelId, "marriage");
     await panel(channels.divorceRequestChannelId, "divorce");
   }
   return getGuildSettings(id);
