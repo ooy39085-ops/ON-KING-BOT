@@ -24,6 +24,7 @@ const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
 const { createArthurSecurity } = require("./arthur-security");
 const { createOnKingSecurity } = require("./onking-security");
+const { createAdminLogs } = require("./admin-logs");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -51,6 +52,7 @@ const client = new Client({
 const arthurAI = createArthurAI();
 const arthurSecurity = createArthurSecurity(client);
 const onKingSecurity = createOnKingSecurity(client);
+const adminLogs = createAdminLogs(client);
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
@@ -1011,6 +1013,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+  await adminLogs.onVoiceStateUpdate(oldState, newState);
   if (oldState.channelId && !newState.channelId) {
     const queued = await removeFromQueue(oldState.guild.id, oldState.id);
     if (queued) {
@@ -1057,6 +1060,9 @@ client.on(Events.ChannelDelete, (channel) => {
   }
 });
 
+client.on(Events.MessageDelete, message => adminLogs.onMessageDelete(message));
+client.on(Events.MessageUpdate, (oldMessage, newMessage) => adminLogs.onMessageUpdate(oldMessage, newMessage));
+
 client.on(Events.MessageCreate, async (message) => {
   try {
     await onKingSecurity.inspectMessage(message);
@@ -1082,7 +1088,7 @@ process.on("unhandledRejection", (error) => {
 startDashboardApi(client, arthurAI, onKingSecurity, cupid, {
   getConfig: getSweetMatchDashboardConfig,
   setConfig: configureSweetMatchDashboard
-}, voicePresence);
+}, voicePresence, adminLogs);
 
 client.login(token).catch((error) => {
   console.error("เข้าสู่ระบบ Discord ไม่สำเร็จ:", error.message);
