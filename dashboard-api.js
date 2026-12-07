@@ -370,7 +370,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
       for (const channelId of [voiceChannelId, messageChannelId].filter(Boolean)) {
         const channel = await guild.channels.fetch(channelId).catch(() => null);
-        if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+        if (!channel || channel.guildId !== guild.id || ![0, 5].includes(channel.type) || typeof channel.send !== "function") {
           return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความสำหรับบันทึก Log ในเซิร์ฟเวอร์นี้" }, allowedOrigin);
         }
         const everyoneCanView = channel.permissionsFor(guild.roles.everyone)?.has("ViewChannel");
@@ -380,7 +380,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
           const role = guild.roles.cache.get(overwrite.id);
           return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
         });
-        const unsafeMemberAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite =>
+        const unsafeMemberAccess = [...(channel.permissionOverwrites?.cache?.values() || [])].some(overwrite =>
           overwrite.type === 1 && overwrite.id !== client.user?.id && overwrite.id !== guild.ownerId && overwrite.allow.has("ViewChannel")
         );
         if (everyoneCanView !== false || unsafeRoleAccess || unsafeMemberAccess) {
