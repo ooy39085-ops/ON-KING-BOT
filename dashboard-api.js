@@ -201,6 +201,13 @@ function sanitizeCardSettings(input) {
   for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("Title") ? 48 : 100);
   const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
+  const bounds = {
+    avatarLeftX: [80, 420], avatarRightX: [1000, 1290], avatarTop: [40, 180], avatarSize: [120, 300],
+    titleY: [90, 220], messageY: [300, 410], dateY: [370, 460], nameY: [330, 450], footerY: [440, 505]
+  };
+  for (const [key, [min, max]] of Object.entries(bounds)) {
+    if (input[key] !== undefined && Number.isFinite(Number(input[key]))) out[key] = Math.max(min, Math.min(max, Math.round(Number(input[key]))));
+  }
   return out;
 }
 function saveAllCardSettings(settings) {
@@ -257,7 +264,8 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
   if (request.method === "GET" && requestUrl.pathname === "/api/card-settings") {
     try {
       const guildId = requestUrl.searchParams.get("guildId");
-      await requireDiscordGuildOwner(request, client, guildId);
+      await getAuthenticatedAdmin(request);
+      getGuild(client, guildId);
       const settings = readAllCardSettings()[guildId] || {};
       return sendJson(response, 200, { ok: true, settings }, allowedOrigin);
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
@@ -266,12 +274,13 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
     try {
       const body = await readJson(request);
       const guildId = String(body.guildId || "");
-      const actor = await requireDiscordGuildOwner(request, client, guildId);
+      const actor = await getAuthenticatedAdmin(request);
       enforceMutationLimit(request, actor.user.id);
+      getGuild(client, guildId);
       const settings = readAllCardSettings();
       settings[guildId] = { ...(settings[guildId] || {}), ...sanitizeCardSettings(body.settings || {}), updatedAt: new Date().toISOString() };
       saveAllCardSettings(settings);
-      return sendJson(response, 200, { ok: true, settings: settings[guildId], message: "บันทึกธีมการ์ดของเซิร์ฟเวอร์นี้เรียบร้อยแล้ว" }, allowedOrigin);
+      return sendJson(response, 200, { ok: true, settings: settings[guildId], message: "บันทึกธีมและตำแหน่งการ์ดของเซิร์ฟเวอร์นี้เรียบร้อยแล้ว" }, allowedOrigin);
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
   }
 
