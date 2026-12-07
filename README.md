@@ -3,58 +3,70 @@
 Discord bot for ON KING COMMUNITY.
 
 ## Project safety
-
 - Work on feature branches first; do not overwrite the default branch without review.
 - Keep the bot offline during development. Do not run `node index.js`, Hostrix Start/Restart, or any command that triggers Discord login unless the project owner explicitly approves bringing the bot online.
-- Never commit Discord tokens, Supabase secrets, sync secrets, or other credentials. Configure secrets only in the hosting provider's environment variables.
+- Never commit Discord tokens, Supabase secrets, sync secrets, or OAuth client secrets. Configure private credentials only in the hosting provider's environment variables.
 - Preserve existing JSON data files and Supabase schema/policies. Do not rebuild or reset the database as part of bot work.
+- The core ON KING Bot does not include the music player; music is intended to run as a separate bot.
 
 ## Current source layout
-
 | File | Purpose |
 | --- | --- |
-| `index.js` | Main Discord bot, slash commands, Sweet Match, ON KING CUPID, member sync, voice-presence restore, Dashboard API startup |
-| `dashboard-api.js` | HTTP API for the website's Owner/Admin Bot Dashboard |
+| `index.js` | Main Discord bot, slash commands, Sweet Match, CUPID, member snapshot sync, gang-role sync, voice presence, and Dashboard API startup |
+| `dashboard-api.js` | Authenticated HTTP API for website Owner/Admin controls, Discord guild selection, presence status, online monitor, security config, Arthur config, messages, and connectivity checks |
+| `onking-security.js` | Per-guild anti-spam/link moderation, deletes violating messages when permissions allow, and sends private staff alerts |
+| `arthur-ai.js` | Member-facing Arthur Chat with per-guild channel, history, nickname, and quota isolation |
+| `arthur-security.js` | Separate report-only Arthur Security checks; does not delete, punish, change roles, or modify guild settings |
 | `cupid.js` | ON KING CUPID marriage/divorce requests, confirmation buttons, countdowns, image cards, and history |
 | `card-renderer.js` | Generates customizable PNG Couple/Divorce cards with Discord avatars using `sharp` |
 | `voice-presence.js` | Persistent voice-channel presence helpers |
-| `package.json` | Node 20+ project metadata and static syntax-check script |
+| `package.json` | Node 20+ project metadata and static validation script |
 
-## Local static check
-
+## Static validation
 Requires Node.js 20 or later:
 
 ```sh
 npm run check
 ```
 
-This runs `node --check` on the five JavaScript source files and verifies the CUPID module exports. It does not start the Discord bot or log in to Discord.
+This runs syntax checks for the bot modules and smoke checks for CUPID exports and Arthur per-guild configuration isolation. It does not start the Discord bot or log in to Discord.
 
-## Configuration
-
-Set credentials as environment variables in the host; never place their values in Git:
+## Host environment variables
+Set credentials as environment variables in Enzonic/Hostrix; never put their values in Git:
 
 - `DISCORD_BOT_TOKEN`
-- `DISCORD_SYNC_SECRET`
-- `SUPABASE_URL` (the source has the ON KING project URL as a fallback)
+- `DISCORD_SYNC_SECRET` (must match the secret configured for the Supabase `discord-member-sync` Edge Function)
+- `SUPABASE_URL` (the source has the existing ON KING project URL as a fallback)
 - `SUPABASE_PUBLISHABLE_KEY` or `SUPABASE_ANON_KEY`
-- `DASHBOARD_ORIGINS` (comma-separated exact website origins)
-- `PORT` (provided by the hosting platform when applicable)
+- `GEMINI_API_KEY` (required for live Arthur Chat responses)
+- `GEMINI_MODEL` (optional; source default applies)
+- `DASHBOARD_ORIGINS` (comma-separated exact website origins; include `https://onking1510u.netlify.app`)
+- `PORT` (provided by the hosting platform; Dashboard API listens on this port)
 - `ONKING_CUPID_CARD_TEMPLATE_BASE_URL` (optional; defaults to `https://onking1510u.netlify.app/assets/cupid`)
 
-The Dashboard API runs in the same Node process as the Discord bot in the current implementation. Therefore, testing the live API currently requires starting that process, which also attempts Discord login. Keep live testing disabled until the owner explicitly approves it.
+Never put `DISCORD_BOT_TOKEN`, `DISCORD_SYNC_SECRET`, `GEMINI_API_KEY`, or a Supabase secret/service-role key into website environment variables or browser code.
 
-## Project notes
+## Discord intents and presence monitor
+- The current bot source enables Guilds, GuildMembers, GuildVoiceStates, GuildMessages, and MessageContent.
+- Real member Online/Idle/DND counts require the privileged Presence Intent to be enabled in Discord Developer Portal and `GatewayIntentBits.GuildPresences` to be added to the bot source.
+- Until both are enabled and live-tested, `GET /api/guild-presences` reports the feature as unavailable. Do not display placeholder or estimated online counts as live data.
+- Enabling a privileged intent is a production bot setting change and must be coordinated with the Owner before deployment.
 
-See [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) for implemented systems, agreed architecture, pending integration work, and the safety checklist.
+## API integration and authorization
+- Website Owner/Admin routes validate the Supabase access token and the existing `user_roles` table.
+- Discord management routes additionally validate the signed-in user's linked Discord identity and Discord guild permissions. Card Studio is restricted to the actual Discord guild owner.
+- `/api/security/config` controls ON KING Security. Its configured alert channel must be private; selected exempt channels are excluded from scanning.
+- `/api/arthur-security/*` is report-only and separate from ON KING Security enforcement.
+- `/api/arthur-ai/config` stores Arthur Chat settings per Discord guild.
+- `/api/system/connection-check` performs read-only Supabase Auth and Data API health checks.
+- Gang membership sync is invoked when Discord roles change and when a member leaves. The Edge Function remains the authority for mapping Discord roles to existing gang memberships; Owner/Admin roles are not overwritten by gang sync.
 
-## Owner-only CUPID Card Studio
+The Dashboard API runs in the same Node process as the Discord bot in the current implementation. Static checks do not prove live Discord, Supabase, OAuth, permission, or Edge Function integration. Those require controlled runtime tests after the Owner approves starting the bot.
 
+## CUPID Card Studio
 - The website editor calls `GET /api/card-guilds`, `GET /api/card-settings`, and `POST /api/card-settings`.
-- The browser sends the signed-in Supabase access token and a Discord OAuth access token obtained through the linked Discord identity with `identify guilds` scopes.
-- The API validates the Supabase user, checks that the Discord identity is linked to that same Supabase account, and verifies the Discord API's `owner === true` value for the selected guild.
-- A guild is listed only when the current bot is already a member of it. Website Owner/Admin roles do not grant card-edit permission.
+- The API validates the Supabase user, checks that the Discord identity is linked to that same account, and verifies the Discord API's `owner === true` value for the selected guild.
 - Per-guild card settings are stored in `on-king-card-settings.json`. Preserve this runtime file on every Hostrix update and keep it out of Git.
-- The editor is served by the website page `guild-cards.html`; the API CORS allowlist must include the exact production website origin.
-- Static checks do not prove Discord OAuth token persistence, actual owner authorization, image generation, or live Discord delivery. Those require a controlled runtime test after deployment approval.
-The website package includes the approved card artwork at `assets/cupid/on-king-couple-card.png` and `assets/cupid/on-king-divorce-card.png`. Deploy those files before testing the bot's card renderer, or set the template base URL to the deployed site's matching `assets/cupid` directory.
+- The editor is served by the website page `guild-cards.html`; the API CORS allowlist must include the exact website origin.
+- Static checks do not prove Discord OAuth token persistence, actual owner authorization, image generation, or live Discord delivery.
+- The website package includes the approved card artwork at `assets/cupid/on-king-couple-card.png` and `assets/cupid/on-king-divorce-card.png`. Deploy those files before testing the renderer, or set the template base URL to the deployed site's matching `assets/cupid` directory.
