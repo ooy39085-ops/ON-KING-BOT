@@ -132,6 +132,8 @@ function createOnKingSecurity(client) {
       recentActivity.set(key, record);
       if (recentActivity.size > 5000) {
         for (const [oldKey, oldRecord] of recentActivity) {
+          oldRecord.times = oldRecord.times.filter(time => now - time <= 30000);
+          oldRecord.contents = oldRecord.contents.filter(item => now - item.time <= 30000);
           if (!oldRecord.times.length && !oldRecord.contents.length) recentActivity.delete(oldKey);
         }
       }
@@ -165,7 +167,7 @@ function createOnKingSecurity(client) {
     const alertChannel = await message.guild.channels.fetch(config.alertChannelId).catch(() => null);
     const botMember = message.guild.members.me || await message.guild.members.fetchMe().catch(() => null);
     if (!alertChannel || alertChannel.guildId !== guildId || !alertChannel.isTextBased() ||
-        !botMember || !alertChannel.permissionsFor(botMember)?.has("SendMessages")) {
+        !botMember || !alertChannel.permissionsFor(botMember)?.has(["ViewChannel", "SendMessages"])) {
       console.warn("[ON KING SECURITY] งดดำเนินการ เพราะห้องแจ้งเตือนหรือสิทธิ์ส่งรายงานไม่พร้อม:", guildId);
       return false;
     }
