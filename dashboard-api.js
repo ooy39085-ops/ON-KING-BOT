@@ -194,7 +194,7 @@ function getGuild(client, guildId) {
   return guild;
 }
 
-async function handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence) {
+async function handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence, adminLogs) {
   const requestUrl = new URL(request.url, "http://localhost");
   const origin = request.headers.origin || "";
   const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "";
@@ -347,6 +347,50 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
         config: arthurAI.getStatus(guild.id),
         message: "บันทึกห้อง ARTHUR AI สำหรับเซิร์ฟเวอร์นี้แล้ว"
       }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/admin-logs/config") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      getGuild(client, guildId);
+      if (!adminLogs?.getConfig) return sendJson(response, 503, { error: "Admin Logs service is not ready" }, allowedOrigin);
+      return sendJson(response, 200, { ok: true, config: adminLogs.getConfig(guildId) }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/admin-logs/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const guild = getGuild(client, guildId);
+      const voiceChannelId = String(body.voiceChannelId || "");
+      const messageChannelId = String(body.messageChannelId || "");
+      const enabled = body.enabled !== false;
+      if (enabled && (!voiceChannelId || !messageChannelId || voiceChannelId === messageChannelId)) {
+        return sendJson(response, 400, { error: "กรุณาเลือกห้อง Voice Log และ Chat Log แยกกัน" }, allowedOrigin);
+      }
+      const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      for (const channelId of [voiceChannelId, messageChannelId].filter(Boolean)) {
+        const channel = await guild.channels.fetch(channelId).catch(() => null);
+        if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+          return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความสำหรับบันทึก Log ในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+        }
+        const everyoneCanView = channel.permissionsFor(guild.roles.everyone)?.has("ViewChannel");
+        const botCanSend = botMember && channel.permissionsFor(botMember)?.has(["ViewChannel", "SendMessages"]);
+        const unsafeRoleAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite => {
+          if (overwrite.type !== 0 || overwrite.id === guild.roles.everyone.id || !overwrite.allow.has("ViewChannel")) return false;
+          const role = guild.roles.cache.get(overwrite.id);
+          return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
+        });
+        const unsafeMemberAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite =>
+          overwrite.type === 1 && overwrite.id !== client.user?.id && overwrite.id !== guild.ownerId && overwrite.allow.has("ViewChannel")
+        );
+        if (everyoneCanView !== false || unsafeRoleAccess || unsafeMemberAccess) {
+          return sendJson(response, 400, { error: "ห้อง Log ต้องเป็นห้องส่วนตัวที่เห็นได้เฉพาะ Owner, Admin/Manage Server และบอท" }, allowedOrigin);
+        }
+        if (!botCanSend) return sendJson(response, 400, { error: "ON KING BOT ต้องมี View Channel และ Send Messages ในห้อง Log" }, allowedOrigin);
+      }
+      if (!adminLogs?.setConfig) return sendJson(response, 503, { error: "Admin Logs service is not ready" }, allowedOrigin);
+      const config = adminLogs.setConfig(guildId, { enabled, voiceChannelId, messageChannelId });
+      return sendJson(response, 200, { ok: true, config, message: "บันทึกห้อง Voice Log และ Chat Log แล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/voice-channels") {
@@ -674,9 +718,9 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
   }
 }
 
-function startDashboardApi(client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence) {
+function startDashboardApi(client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence, adminLogs) {
   const server = http.createServer((request, response) => {
-    handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence).catch(error => {
+    handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence, adminLogs).catch(error => {
       console.error("Dashboard API request failed:", error.message);
       if (!response.headersSent) sendJson(response, 500, { error: "เกิดข้อผิดพลาดภายใน Dashboard API" });
       else response.end();
