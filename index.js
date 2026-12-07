@@ -17,7 +17,8 @@ const {
   StringSelectMenuBuilder
 } = require("discord.js");
 
-const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-presence");
+const voicePresence = require("./voice-presence");
+const { restoreVoicePresence, setPermanentVoiceChannel } = voicePresence;
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
@@ -1081,7 +1082,7 @@ process.on("unhandledRejection", (error) => {
 startDashboardApi(client, arthurAI, onKingSecurity, cupid, {
   getConfig: getSweetMatchDashboardConfig,
   setConfig: configureSweetMatchDashboard
-});
+}, voicePresence);
 
 client.login(token).catch((error) => {
   console.error("เข้าสู่ระบบ Discord ไม่สำเร็จ:", error.message);
