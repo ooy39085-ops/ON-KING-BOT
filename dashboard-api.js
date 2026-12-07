@@ -194,7 +194,7 @@ function getGuild(client, guildId) {
   return guild;
 }
 
-async function handleRequest(request, response, client, arthurAI, onKingSecurity) {
+async function handleRequest(request, response, client, arthurAI, onKingSecurity, cupid) {
   const requestUrl = new URL(request.url, "http://localhost");
   const origin = request.headers.origin || "";
   const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "";
@@ -346,6 +346,34 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
         channelId: savedChannelId,
         config: arthurAI.getStatus(guild.id),
         message: "บันทึกห้อง ARTHUR AI สำหรับเซิร์ฟเวอร์นี้แล้ว"
+      }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/cupid/config") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      getGuild(client, guildId);
+      if (!cupid || typeof cupid.getGuildSettings !== "function") {
+        return sendJson(response, 503, { error: "CUPID service is not ready" }, allowedOrigin);
+      }
+      return sendJson(response, 200, { ok: true, config: cupid.getGuildSettings(guildId) }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/cupid/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      getGuild(client, guildId);
+      if (!cupid || typeof cupid.configureGuild !== "function") {
+        return sendJson(response, 503, { error: "CUPID service is not ready" }, allowedOrigin);
+      }
+      const result = await cupid.configureGuild(guildId, body.channels || {});
+      return sendJson(response, 200, {
+        ok: true,
+        config: result.settings,
+        panelsPosted: result.panelsPosted,
+        message: result.panelsPosted
+          ? "บันทึกการตั้งค่า CUPID และส่งแผงปุ่มแล้ว"
+          : "บันทึกการตั้งค่า CUPID แล้ว แต่ส่งแผงปุ่มไม่ครบ กรุณาตรวจสอบสิทธิ์ห้อง"
       }, allowedOrigin);
     }
 
@@ -559,9 +587,9 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
   }
 }
 
-function startDashboardApi(client, arthurAI, onKingSecurity) {
+function startDashboardApi(client, arthurAI, onKingSecurity, cupid) {
   const server = http.createServer((request, response) => {
-    handleRequest(request, response, client, arthurAI, onKingSecurity).catch(error => {
+    handleRequest(request, response, client, arthurAI, onKingSecurity, cupid).catch(error => {
       console.error("Dashboard API request failed:", error.message);
       if (!response.headersSent) sendJson(response, 500, { error: "เกิดข้อผิดพลาดภายใน Dashboard API" });
       else response.end();
