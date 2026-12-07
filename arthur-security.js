@@ -118,7 +118,19 @@ function createArthurSecurity(client) {
     inspectMessage(message) {
       if (!message?.guild || !message.author || message.author.bot || message.webhookId) return [];
       const links = extractLinks(message.content);
-      if (links.length) sendLinkReport(message, links).catch(error => console.error("[ARTHUR SECURITY] ส่งรายงานลิงก์ไม่สำเร็จ:", error.message));
+      if (links.length) {
+        const key = message.guild.id + ":" + message.author.id;
+        const now = Date.now();
+        const previous = lastReportAt.get(key) || 0;
+        if (now - previous >= REPORT_COOLDOWN_MS) {
+          lastReportAt.set(key, now);
+          if (lastReportAt.size > 5000) {
+            for (const [entry, timestamp] of lastReportAt) if (now - timestamp > REPORT_COOLDOWN_MS * 4) lastReportAt.delete(entry);
+            if (lastReportAt.size > 5000) lastReportAt.clear();
+          }
+          sendLinkReport(message, links).catch(error => console.error("[ARTHUR SECURITY] ส่งรายงานลิงก์ไม่สำเร็จ:", error.message));
+        }
+      }
       return links;
     },
     getGuildReport(guildId) {
