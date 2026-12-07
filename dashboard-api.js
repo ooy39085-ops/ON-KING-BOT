@@ -535,10 +535,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
           !["add", "remove"].includes(action)) {
         return sendJson(response, 400, { error: "ข้อมูลสมาชิกแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
       }
-      const [resolved, mappings] = await Promise.all([
-        callMemberSync({ action: "resolve_gang_member", guild_id: guildId, gang_id: gangId, user_id: userId, member_action: action }),
-        callMemberSync({ action: "get_gang_role_map", guild_id: guildId })
-      ]);
+      const mappings = await callMemberSync({ action: "get_gang_role_map", guild_id: guildId });
       const mappedRole = mappings.roles?.[gangId]?.role_id;
       if (!mappedRole) return sendJson(response, 404, { error: "แก๊งค์นี้ยังไม่ได้สร้าง/ผูกยศ Discord ใน Dashboard" }, allowedOrigin);
       const role = await guild.roles.fetch(String(mappedRole)).catch(() => null);
@@ -547,6 +544,9 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       }
       const botMember = guild.members.me || await guild.members.fetchMe();
       if (role.position >= botMember.roles.highest.position) return sendJson(response, 403, { error: "ยศ ON KING BOT ต้องอยู่สูงกว่ายศแก๊งค์" }, allowedOrigin);
+      const resolved = await callMemberSync({
+        action: "resolve_gang_member", guild_id: guildId, gang_id: gangId, user_id: userId, member_action: action
+      });
       const member = await guild.members.fetch(String(resolved.discord_user_id)).catch(() => null);
       if (!member) return sendJson(response, 404, { error: "ไม่พบสมาชิกที่เชื่อมบัญชี Discord ในเซิร์ฟเวอร์นี้" }, allowedOrigin);
       if (action === "add" && !member.roles.cache.has(role.id)) await member.roles.add(role, "ON KING website gang membership sync");
