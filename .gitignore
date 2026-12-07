@@ -4,6 +4,7 @@ node_modules/
 !.env.example
 on-king-cupid-data.json
 on-king-arthur-data.json
+on-king-security-config.json
 sweet-match-config.json
 voice-presence-config.json
 on-king-card-settings.json
