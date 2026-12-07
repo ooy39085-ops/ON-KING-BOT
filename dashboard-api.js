@@ -439,7 +439,13 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       const guildId = requestUrl.searchParams.get("guildId");
       getGuild(client, guildId);
       if (!adminLogs?.getConfig) return sendJson(response, 503, { error: "Admin Logs service is not ready" }, allowedOrigin);
-      return sendJson(response, 200, { ok: true, config: adminLogs.getConfig(guildId) }, allowedOrigin);
+      const guild = getGuild(client, guildId);
+      const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      return sendJson(response, 200, {
+        ok: true,
+        config: adminLogs.getConfig(guildId),
+        auditLogAccess: Boolean(botMember?.permissions?.has("ViewAuditLog"))
+      }, allowedOrigin);
     }
 
     if (request.method === "POST" && requestUrl.pathname === "/api/admin-logs/config") {
@@ -476,7 +482,12 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       }
       if (!adminLogs?.setConfig) return sendJson(response, 503, { error: "Admin Logs service is not ready" }, allowedOrigin);
       const config = adminLogs.setConfig(guildId, { enabled, voiceChannelId, messageChannelId });
-      return sendJson(response, 200, { ok: true, config, message: "บันทึกห้อง Voice Log และ Chat Log แล้ว" }, allowedOrigin);
+      return sendJson(response, 200, {
+        ok: true,
+        config,
+        auditLogAccess: Boolean(botMember?.permissions?.has("ViewAuditLog")),
+        message: "บันทึกห้อง Voice Log และ Chat Log แล้ว"
+      }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/voice-channels") {
