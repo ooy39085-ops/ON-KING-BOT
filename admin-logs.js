@@ -52,7 +52,22 @@ function createAdminLogs(client) {
     const channelId = kind === "voice" ? config.voiceChannelId : config.messageChannelId;
     if (!channelId) return false;
     const channel = await guild.channels.fetch(channelId).catch(() => null);
-    if (!channel || !channel.isTextBased() || typeof channel.send !== "function") return false;
+    if (!channel || ![0, 5].includes(channel.type) || typeof channel.send !== "function") return false;
+    const everyoneCanView = channel.permissionsFor(guild.roles.everyone)?.has("ViewChannel");
+    const unsafeRoleAccess = [...(channel.permissionOverwrites?.cache?.values() || [])].some(overwrite => {
+      if (overwrite.type !== 0 || overwrite.id === guild.roles.everyone.id || !overwrite.allow.has("ViewChannel")) return false;
+      const role = guild.roles.cache.get(overwrite.id);
+      return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
+    });
+    const unsafeMemberAccess = [...(channel.permissionOverwrites?.cache?.values() || [])].some(overwrite =>
+      overwrite.type === 1 && overwrite.id !== client.user?.id && overwrite.id !== guild.ownerId && overwrite.allow.has("ViewChannel")
+    );
+    const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
+    if (everyoneCanView !== false || unsafeRoleAccess || unsafeMemberAccess ||
+        !botMember || !channel.permissionsFor(botMember)?.has(["ViewChannel", "SendMessages"])) {
+      console.warn("[ON KING ADMIN LOGS] งดส่ง Log เพราะห้องไม่เป็นส่วนตัวหรือบอทไม่มีสิทธิ์:", guild.id, channelId);
+      return false;
+    }
     await channel.send({ content: String(content).slice(0, 1900), allowedMentions: { parse: [] } });
     return true;
   }
