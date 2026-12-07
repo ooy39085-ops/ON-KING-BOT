@@ -329,7 +329,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       const guild = getGuild(client, guildId);
       const channelId = String(body.channelId || "");
       const channel = await guild.channels.fetch(channelId).catch(() => null);
-      if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+      if (!channel || channel.guildId !== guild.id || ![0, 5].includes(channel.type) || typeof channel.send !== "function") {
         return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความในเซิร์ฟเวอร์นี้" }, allowedOrigin);
       }
       const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
@@ -375,7 +375,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
         }
         const everyoneCanView = channel.permissionsFor(guild.roles.everyone)?.has("ViewChannel");
         const botCanSend = botMember && channel.permissionsFor(botMember)?.has(["ViewChannel", "SendMessages"]);
-        const unsafeRoleAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite => {
+        const unsafeRoleAccess = [...(channel.permissionOverwrites?.cache?.values() || [])].some(overwrite => {
           if (overwrite.type !== 0 || overwrite.id === guild.roles.everyone.id || !overwrite.allow.has("ViewChannel")) return false;
           const role = guild.roles.cache.get(overwrite.id);
           return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
@@ -626,7 +626,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
       await guild.channels.fetch().catch(() => null);
       const channels = [...guild.channels.cache.values()]
-        .filter(channel => channel.isTextBased() && typeof channel.send === "function")
+        .filter(channel => (channel.type === 0 || channel.type === 5) && typeof channel.send === "function")
         .map(channel => ({ id: channel.id, name: channel.name, type: channel.type, parentId: channel.parentId || null }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return sendJson(response, 200, { ok: true, channels }, allowedOrigin);
