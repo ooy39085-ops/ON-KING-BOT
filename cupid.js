@@ -270,7 +270,7 @@ async function configureGuild(guildId, channelIds) {
   const channels = {};
   for (let i = 0; i < keys.length; i += 1) {
     const channel = await guild.channels.fetch(ids[i]).catch(() => null);
-    if (!channel || channel.guildId !== guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+    if (!channel || channel.guildId !== guild.id || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) || typeof channel.send !== "function") {
       throw new Error("กรุณาเลือกห้องข้อความทั้ง 4 ห้องจากเซิร์ฟเวอร์นี้");
     }
     channels[keys[i]] = channel;
