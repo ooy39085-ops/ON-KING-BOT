@@ -285,11 +285,17 @@ async function configureGuild(guildId, channelIds) {
   const changed = keys.some(key => previous[key] !== next[key]);
   data.settings[id] = next;
   save();
+  let panelsPosted = true;
   if (changed) {
-    await panel(channels.marriageRequestChannelId, "marriage");
-    await panel(channels.divorceRequestChannelId, "divorce");
+    try {
+      await panel(channels.marriageRequestChannelId, "marriage");
+      await panel(channels.divorceRequestChannelId, "divorce");
+    } catch (error) {
+      panelsPosted = false;
+      console.error("[CUPID] บันทึกการตั้งค่าแล้ว แต่ส่งแผงปุ่มไม่ครบ:", error.message);
+    }
   }
-  return getGuildSettings(id);
+  return { settings: getGuildSettings(id), panelsPosted };
 }
 
 module.exports = { commands, handle, restore, init, getGuildSettings, configureGuild };
