@@ -166,9 +166,19 @@ function createOnKingSecurity(client) {
     recentAction.set(actionKey, Date.now());
     const alertChannel = await message.guild.channels.fetch(config.alertChannelId).catch(() => null);
     const botMember = message.guild.members.me || await message.guild.members.fetchMe().catch(() => null);
-    if (!alertChannel || alertChannel.guildId !== guildId || !alertChannel.isTextBased() ||
+    const everyoneCanView = alertChannel?.permissionsFor(message.guild.roles.everyone)?.has("ViewChannel");
+    const unsafeRoleAccess = [...(alertChannel?.permissionOverwrites?.cache?.values() || [])].some(overwrite => {
+      if (overwrite.type !== 0 || overwrite.id === message.guild.roles.everyone.id || !overwrite.allow.has("ViewChannel")) return false;
+      const role = message.guild.roles.cache.get(overwrite.id);
+      return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
+    });
+    const unsafeMemberAccess = [...(alertChannel?.permissionOverwrites?.cache?.values() || [])].some(overwrite =>
+      overwrite.type === 1 && overwrite.id !== client.user?.id && overwrite.id !== message.guild.ownerId && overwrite.allow.has("ViewChannel")
+    );
+    if (!alertChannel || alertChannel.guildId !== guildId || ![0, 5].includes(alertChannel.type) ||
+        everyoneCanView !== false || unsafeRoleAccess || unsafeMemberAccess ||
         !botMember || !alertChannel.permissionsFor(botMember)?.has(["ViewChannel", "SendMessages"])) {
-      console.warn("[ON KING SECURITY] งดดำเนินการ เพราะห้องแจ้งเตือนหรือสิทธิ์ส่งรายงานไม่พร้อม:", guildId);
+      console.warn("[ON KING SECURITY] งดดำเนินการ เพราะห้องแจ้งเตือนไม่เป็นส่วนตัวหรือสิทธิ์ส่งรายงานไม่พร้อม:", guildId);
       return false;
     }
 
