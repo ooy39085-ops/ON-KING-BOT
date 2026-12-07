@@ -13,7 +13,7 @@ Discord bot for ON KING COMMUNITY.
 | File | Purpose |
 | --- | --- |
 | `index.js` | Main Discord bot, slash commands, Sweet Match, CUPID, member snapshot sync, gang-role sync, voice presence, and Dashboard API startup |
-| `dashboard-api.js` | Authenticated HTTP API for website Owner/Admin controls, Discord guild selection, presence status, online monitor, Voice Presence, Admin Logs, security config, Arthur config, messages, and connectivity checks |
+| `dashboard-api.js` | Authenticated HTTP API for website Owner/Admin controls, Discord guild selection, online monitor, Voice Presence, CUPID, Sweet Match, Admin Logs, ON KING Security, Arthur web chat/config, gang-role mapping/member sync, card settings, messages, and connectivity checks |
 | `admin-logs.js` | Per-guild private Voice Log and Chat Log routing, including join/leave/move, message delete/edit, and Discord Audit Log actor lookup |
 | `onking-security.js` | Per-guild anti-spam/link moderation, deletes violating messages when permissions allow, and sends private staff alerts |
 | `arthur-ai.js` | Member-facing Arthur Chat with per-guild channel, history, nickname, and quota isolation |
@@ -55,18 +55,22 @@ Never put `DISCORD_BOT_TOKEN`, `DISCORD_SYNC_SECRET`, `GEMINI_API_KEY`, or a Sup
 
 ## API integration and authorization
 - Website Owner/Admin routes validate the Supabase access token and the existing `user_roles` table.
-- Discord management routes additionally validate the signed-in user's linked Discord identity and Discord guild permissions. Card Studio is restricted to the actual Discord guild owner.
-- `/api/security/config` controls ON KING Security. Its configured alert channel must be private; selected exempt channels are excluded from scanning.
+- Discord management routes validate the website Owner/Admin session and the bot's permissions in the selected guild. Member linking validates the user's linked Discord identity.
+- `/api/security/config` controls ON KING Security. Its configured alert channel must be private; selected exempt channels are excluded from scanning. The bot needs Manage Messages in monitored channels and Send Messages in the private alert channel.
 - `/api/arthur-security/*` is report-only and separate from ON KING Security enforcement.
-- `/api/arthur-ai/config` stores Arthur Chat settings per Discord guild.
+- `/api/arthur-ai/config` stores Arthur Chat settings per Discord guild; `/api/arthur-ai/chat` serves the authenticated website chat page.
+- `/api/cupid/config`, `/api/sweet-match/config`, and `/api/voice-presence/config` manage their settings per guild.
+- `/api/admin-logs/config` configures separate private voice and chat logs. Grant the bot View Audit Log if staff need actor attribution.
 - `/api/system/connection-check` performs read-only Supabase Auth and Data API health checks.
-- Gang membership sync is invoked when Discord roles change and when a member leaves. The Edge Function remains the authority for mapping Discord roles to existing gang memberships; Owner/Admin roles are not overwritten by gang sync.
+- Gang-role mapping uses the protected Supabase Edge Function and creates Discord roles with no special permissions. The website's existing gang RPCs manage membership rows; the Bot API then adds/removes only the mapped gang role. Owner/Admin Discord roles are never modified.
+- Set the primary Discord guild in Bot Dashboard. Members can link their existing Supabase account to Discord from the profile page; this requires the Supabase Discord identity provider to be enabled and the profile redirect URL to be allowed.
+- Card Studio settings are editable by website Owner/Admin via Supabase Auth; they include card text, colors, avatar positions, and text positions. The runtime settings file is `on-king-card-settings.json`.
 
 The Dashboard API runs in the same Node process as the Discord bot in the current implementation. Static checks do not prove live Discord, Supabase, OAuth, permission, or Edge Function integration. Those require controlled runtime tests after the Owner approves starting the bot.
 
 ## CUPID Card Studio
-- The website editor calls `GET /api/card-guilds`, `GET /api/card-settings`, and `POST /api/card-settings`.
-- The API validates the Supabase user, checks that the Discord identity is linked to that same account, and verifies the Discord API's `owner === true` value for the selected guild.
+- The unified Bot Dashboard calls `GET /api/card-settings` and `POST /api/card-settings`.
+- The API validates the signed-in website Owner/Admin role from the existing `user_roles` table and the selected bot guild; it does not change Discord Owner/Admin roles.
 - Per-guild card settings are stored in `on-king-card-settings.json`. Preserve this runtime file on every Hostrix update and keep it out of Git.
 - The editor is served by the website page `guild-cards.html`; the API CORS allowlist must include the exact website origin.
 - Static checks do not prove Discord OAuth token persistence, actual owner authorization, image generation, or live Discord delivery.
