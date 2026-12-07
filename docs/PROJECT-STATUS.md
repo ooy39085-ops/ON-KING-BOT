@@ -79,6 +79,15 @@ npm run check
 
 The production website origin `https://onking1510u.netlify.app` is included in the API's exact CORS allowlist. The API domain and Hostrix routing still require live verification. The current Dashboard API is started by `startDashboardApi(client)` inside `index.js`, immediately before `client.login(token)`. This means starting the current process for a live API test also attempts to log the bot in to Discord. There is not yet a verified independent API-only mode. Do not start it merely to test `/health`; design and review an isolated API mode first, or wait for explicit approval to bring the bot online.
 
+## 8. Read-only Supabase connection check
+
+- [x] Add authenticated Owner/Admin endpoint: `GET /api/system/connection-check`.
+- [x] Check Supabase Auth health and the PostgREST API root in parallel.
+- [x] Return per-service status, HTTP status, response time, and a safe timeout/network error category.
+- [x] Keep the check read-only: it does not query or modify application tables, change schema, or alter RLS/policies.
+- [x] Use the Dashboard label **“ตรวจการเชื่อมต่อ”**; do not expose Supabase keys or bearer tokens in the response.
+- [ ] Connect the website Dashboard button to this endpoint and verify Owner/Admin access in an approved live test.
+
 ## 7. CUPID Card Studio implementation status (feature branch)
 
 - [x] Add PNG card renderer with member avatars, names, relationship date, and guild-specific theme values.
