@@ -610,6 +610,38 @@ async function sendMemberBatch(guildId, members) {
   }
 }
 
+async function syncGangRoleMembership(member) {
+  if (!syncSecret || !member?.guild?.id || !member?.id) return false;
+  try {
+    const response = await fetch(syncUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-onking-sync-secret": syncSecret
+      },
+      body: JSON.stringify({
+        action: "sync_gang_member",
+        guild_id: member.guild.id,
+        discord_user_id: member.id,
+        role_ids: [...member.roles.cache.keys()]
+      })
+    });
+    if (!response.ok) {
+      const details = await response.text().catch(() => "");
+      console.error("ซิงก์สมาชิกแก๊งค์ไป Supabase ไม่สำเร็จ:", response.status, details.slice(0, 300));
+      return false;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (result.changes?.length) {
+      console.log("ON KING GANG SYNC:", member.user?.tag || member.id, result.changes);
+    }
+    return true;
+  } catch (error) {
+    console.error("เชื่อมต่อระบบ Gang Sync ไม่สำเร็จ:", error.message);
+    return false;
+  }
+}
+
 async function syncAllGuildMembers(guild) {
   if (!syncSecret) {
     console.warn("ยังไม่ได้ตั้ง DISCORD_SYNC_SECRET — ยังไม่เริ่มซิงก์สมาชิก");
@@ -670,8 +702,13 @@ client.on(Events.GuildMemberAdd, async (member) => {
   await sendMemberBatch(member.guild.id, [member]);
 });
 
-client.on(Events.GuildMemberUpdate, async (_oldMember, newMember) => {
+client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
   await sendMemberBatch(newMember.guild.id, [newMember]);
+  const oldRoles = new Set(oldMember.roles.cache.keys());
+  const newRoles = new Set(newMember.roles.cache.keys());
+  const rolesChanged = oldRoles.size !== newRoles.size ||
+    [...oldRoles].some(roleId => !newRoles.has(roleId));
+  if (rolesChanged) await syncGangRoleMembership(newMember);
 });
 
 client.on(Events.GuildMemberRemove, async (member) => {
