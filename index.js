@@ -1049,7 +1049,7 @@ process.on("unhandledRejection", (error) => {
   console.error("Unhandled promise rejection:", error);
 });
 
-startDashboardApi(client, arthurAI, onKingSecurity);
+startDashboardApi(client, arthurAI, onKingSecurity, cupid);
 
 client.login(token).catch((error) => {
   console.error("เข้าสู่ระบบ Discord ไม่สำเร็จ:", error.message);
