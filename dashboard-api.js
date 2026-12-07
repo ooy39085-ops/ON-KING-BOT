@@ -381,7 +381,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
           return !role || (!role.permissions.has("Administrator") && !role.permissions.has("ManageGuild"));
         });
         const unsafeMemberAccess = [...channel.permissionOverwrites.cache.values()].some(overwrite =>
-          overwrite.type === 1 && overwrite.id !== client.user.id && overwrite.id !== guild.ownerId && overwrite.allow.has("ViewChannel")
+          overwrite.type === 1 && overwrite.id !== client.user?.id && overwrite.id !== guild.ownerId && overwrite.allow.has("ViewChannel")
         );
         if (everyoneCanView !== false || unsafeRoleAccess || unsafeMemberAccess) {
           return sendJson(response, 400, { error: "ห้องแจ้งเตือนต้องเป็นห้องส่วนตัวที่เห็นได้เฉพาะ Owner, Admin/Manage Server และบอท" }, allowedOrigin);
@@ -404,7 +404,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
       const missingManageMessages = [...guild.channels.cache.values()]
         .filter(channel => channel.isTextBased() && typeof channel.permissionsFor === "function" &&
-          !config.exemptChannelIds.includes(channel.id) && !channel.permissionsFor(botMember)?.has("ManageMessages"))
+          !config.exemptChannelIds.includes(channel.id) && (!botMember || !channel.permissionsFor(botMember)?.has("ManageMessages")))
         .map(channel => channel.name).slice(0, 20);
       return sendJson(response, 200, {
         ok: true,
