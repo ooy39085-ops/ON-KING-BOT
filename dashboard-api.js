@@ -159,6 +159,18 @@ function sanitizeCardSettings(input) {
   for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("Title") ? 48 : 100);
   const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
+  const storageHost = new URL(SUPABASE_URL).hostname;
+  for (const key of ["coupleBackgroundImageUrl", "divorceBackgroundImageUrl"]) {
+    if (input[key] === undefined) continue;
+    const value = String(input[key] || "").trim();
+    if (!value) { out[key] = ""; continue; }
+    let parsed;
+    try { parsed = new URL(value); } catch { const e = new Error("URL ภาพการ์ดไม่ถูกต้อง"); e.status = 400; throw e; }
+    if (value.length > 2048 || parsed.protocol !== "https:" || parsed.hostname !== storageHost || parsed.search || parsed.hash || !parsed.pathname.startsWith("/storage/v1/object/public/Site-Assets/cupid-cards/")) {
+      const e = new Error("ภาพการ์ดต้องเป็นไฟล์ที่อัปโหลดไว้ใน Site-Assets/cupid-cards เท่านั้น"); e.status = 400; throw e;
+    }
+    out[key] = parsed.toString();
+  }
   return out;
 }
 function saveAllCardSettings(settings) {
