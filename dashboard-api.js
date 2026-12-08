@@ -84,7 +84,7 @@ function enforceMutationLimit(request, userId) {
 }
 
 async function getAuthenticatedUser(request) {
-  if (!SUPABASE_KEY) throw Object.assign(new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"), { status: 503 });
+  if (!SUPABASE_KEY) throw Object.assign(new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Enzonic"), { status: 503 });
   const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) throw Object.assign(new Error("กรุณาเข้าสู่ระบบก่อนใช้งาน"), { status: 401 });
   const token = match[1];
@@ -99,7 +99,7 @@ async function getAuthenticatedUser(request) {
 
 async function getAuthenticatedAdmin(request) {
   if (!SUPABASE_KEY) {
-    const error = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix");
+    const error = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Enzonic");
     error.status = 503;
     throw error;
   }
@@ -152,7 +152,7 @@ async function getAuthenticatedAdmin(request) {
 }
 
 async function getDiscordLinkedUser(request) {
-  if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
+  if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Enzonic"); e.status = 503; throw e; }
   const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) { const e = new Error("กรุณาเข้าสู่ระบบเว็บไซต์ก่อน"); e.status = 401; throw e; }
   const accessToken = match[1];
