@@ -312,6 +312,9 @@ function createArthurAI(options = {}) {
     if (text.length > maxInputChars) throw Object.assign(new Error("ข้อความยาวเกิน " + maxInputChars + " ตัวอักษร"), { status: 400 });
     const key = scopedKey(guildId, userId);
     const now = Date.now();
+    if (active >= concurrency) {
+      throw Object.assign(new Error("ตอนนี้มีสมาชิกกำลังใช้งานอาเธอร์พร้อมกันเต็มจำนวน กรุณารอสักครู่แล้วลองใหม่"), { status: 429 });
+    }
     if (now - (lastRequestAt.get(key) || 0) < cooldownMs) {
       throw Object.assign(new Error("กรุณารอสักครู่ก่อนส่งข้อความถัดไป"), { status: 429 });
     }
@@ -319,10 +322,16 @@ function createArthurAI(options = {}) {
     const quota = consumeQuota(guildId, userId);
     if (quota === "global") throw Object.assign(new Error("วันนี้เซิร์ฟเวอร์นี้ใช้โควตา Arthur AI ครบ 100 ข้อความแล้ว"), { status: 429 });
     if (quota === "storage") throw Object.assign(new Error("ระบบบันทึกโควตาขัดข้อง กรุณาลองใหม่ภายหลัง"), { status: 503 });
-    const answer = await callGemini(guildId, userId, text);
-    const config = getGuildConfig(guildId);
-    const todayUsage = config.usage.date === getThailandDate() ? Number(config.usage.total || 0) : 0;
-    return { answer, dailyUsage: todayUsage, remainingToday: Math.max(0, globalDailyLimit - todayUsage) };
+    active += 1;
+    try {
+      const answer = await callGemini(guildId, userId, text);
+      const config = getGuildConfig(guildId);
+      const todayUsage = config.usage.date === getThailandDate() ? Number(config.usage.total || 0) : 0;
+      return { answer, dailyUsage: todayUsage, remainingToday: Math.max(0, globalDailyLimit - todayUsage) };
+    } finally {
+      active -= 1;
+      pump();
+    }
   }
 
   function setChannel(targetChannelId, guildId) {
