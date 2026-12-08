@@ -9,7 +9,7 @@ const CARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-card-settings.json"
 const PORT = Number(process.env.PORT || 8080);
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "";
-const DEFAULT_DASHBOARD_ORIGINS = ["https://onking1510u.netlify.app"];
+const DEFAULT_DASHBOARD_ORIGINS = ["https://onkofficial1510.netlify.app", "https://deploy-preview-3--onkofficial1510.netlify.app"];
 const ALLOWED_ORIGINS = [...new Set([
   ...DEFAULT_DASHBOARD_ORIGINS,
   ...(process.env.DASHBOARD_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)
@@ -122,7 +122,7 @@ async function getAuthenticatedAdmin(request) {
 
 async function getDiscordLinkedUser(request) {
   if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
-  const match = String(request.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+  const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) { const e = new Error("กรุณาเข้าสู่ระบบเว็บไซต์ก่อน"); e.status = 401; throw e; }
   const accessToken = match[1];
   const userResponse = await fetch(SUPABASE_URL + "/auth/v1/user", { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + accessToken } });
@@ -159,6 +159,18 @@ function sanitizeCardSettings(input) {
   for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("Title") ? 48 : 100);
   const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
+  const storageHost = new URL(SUPABASE_URL).hostname;
+  for (const key of ["coupleBackgroundImageUrl", "divorceBackgroundImageUrl"]) {
+    if (input[key] === undefined) continue;
+    const value = String(input[key] || "").trim();
+    if (!value) { out[key] = ""; continue; }
+    let parsed;
+    try { parsed = new URL(value); } catch { const e = new Error("URL ภาพการ์ดไม่ถูกต้อง"); e.status = 400; throw e; }
+    if (value.length > 2048 || parsed.protocol !== "https:" || parsed.hostname !== storageHost || parsed.search || parsed.hash || !parsed.pathname.startsWith("/storage/v1/object/public/Site-Assets/cupid-cards/")) {
+      const e = new Error("ภาพการ์ดต้องเป็นไฟล์ที่อัปโหลดไว้ใน Site-Assets/cupid-cards เท่านั้น"); e.status = 400; throw e;
+    }
+    out[key] = parsed.toString();
+  }
   return out;
 }
 function saveAllCardSettings(settings) {
@@ -231,6 +243,61 @@ async function handleRequest(request, response, client) {
       saveAllCardSettings(settings);
       return sendJson(response, 200, { ok: true, settings: settings[guildId], message: "บันทึกธีมการ์ดของเซิร์ฟเวอร์นี้เรียบร้อยแล้ว" }, allowedOrigin);
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/link-discord-account") {
+    try {
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      const onKingGuildId = String(process.env.ONKING_GUILD_ID || "1551361241321312278");
+      if (guildId !== onKingGuildId) {
+        return sendJson(response, 400, { error: "ไม่อนุญาตให้เชื่อมบัญชีกับเซิร์ฟเวอร์นี้" }, allowedOrigin);
+      }
+
+      const actor = await getDiscordLinkedUser(request);
+      if (!actor.guilds.some(guild => guild.id === guildId)) {
+        return sendJson(response, 403, { error: "บัญชี Discord นี้ยังไม่ได้เข้าร่วมเซิร์ฟเวอร์ ON KING" }, allowedOrigin);
+      }
+
+      const syncSecret = String(process.env.DISCORD_SYNC_SECRET || "");
+      if (!syncSecret) {
+        return sendJson(response, 503, { error: "ระบบซิงก์สมาชิกยังไม่ได้ตั้งค่า secret บน Bot API" }, allowedOrigin);
+      }
+
+      enforceMutationLimit(request, actor.user.id);
+      const syncResponse = await fetch(SUPABASE_URL + "/functions/v1/discord-member-sync", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-onking-sync-secret": syncSecret
+        },
+        body: JSON.stringify({
+          action: "link_discord_account",
+          guild_id: guildId,
+          discord_user_id: String(actor.discordMe.id),
+          user_id: String(actor.user.id)
+        })
+      });
+      const syncResult = await syncResponse.json().catch(() => ({}));
+      if (!syncResponse.ok || syncResult.ok !== true) {
+        const status = syncResponse.status === 404 ? 404 : 502;
+        return sendJson(response, status, {
+          error: syncResult.error || "เชื่อมบัญชี Discord กับรายชื่อสมาชิกไม่สำเร็จ"
+        }, allowedOrigin);
+      }
+
+      return sendJson(response, 200, {
+        ok: true,
+        linked: true,
+        guildId,
+        discordUserId: String(actor.discordMe.id),
+        message: "เชื่อมบัญชี Discord กับสมาชิก ON KING สำเร็จ"
+      }, allowedOrigin);
+    } catch (error) {
+      return sendJson(response, Number(error.status) || 500, {
+        error: error.message || "เชื่อมบัญชี Discord ไม่สำเร็จ"
+      }, allowedOrigin);
+    }
   }
 
   try {
