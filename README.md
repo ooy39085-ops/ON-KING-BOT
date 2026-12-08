@@ -4,7 +4,7 @@ Discord bot for ON KING COMMUNITY.
 
 ## Project safety
 - Work on feature branches first; do not overwrite the default branch without review.
-- Keep the bot offline during development. Do not run `node index.js`, Hostrix Start/Restart, or any command that triggers Discord login unless the project owner explicitly approves bringing the bot online.
+- Keep the bot offline during development. Do not run `node index.js`, Enzonic Start/Restart, or any command that triggers Discord login unless the project owner explicitly approves bringing the bot online.
 - Never commit Discord tokens, Supabase secrets, sync secrets, or OAuth client secrets. Configure private credentials only in the hosting provider's environment variables.
 - Preserve existing JSON data files and Supabase schema/policies. Do not rebuild or reset the database as part of bot work.
 - The core ON KING Bot does not include the music player; music is intended to run as a separate bot.
@@ -33,7 +33,7 @@ npm run check
 This runs syntax checks for the bot modules and smoke checks for CUPID exports and Arthur per-guild configuration isolation. It does not start the Discord bot or log in to Discord.
 
 ## Host environment variables
-Set credentials as environment variables in Enzonic/Hostrix; never put their values in Git:
+Set credentials as environment variables in Enzonic; never put their values in Git:
 
 - `DISCORD_BOT_TOKEN`
 - `DISCORD_SYNC_SECRET` (must match the secret configured for the Supabase `discord-member-sync` Edge Function)
@@ -71,7 +71,7 @@ The Dashboard API runs in the same Node process as the Discord bot in the curren
 ## CUPID Card Studio
 - The unified Bot Dashboard calls `GET /api/card-settings` and `POST /api/card-settings`.
 - The API validates the linked Discord OAuth identity and confirms the user is the actual owner of the selected Discord guild; website Owner/Admin status alone is insufficient. It does not change Discord Owner/Admin roles.
-- Per-guild card settings are stored in `on-king-card-settings.json`. Preserve this runtime file on every Hostrix update and keep it out of Git.
+- Per-guild card settings are stored in `on-king-card-settings.json`. Preserve this runtime file on every Enzonic update and keep it out of Git.
 - The editor is served by the website page `guild-cards.html`; the API CORS allowlist must include the exact website origin.
 - Static checks do not prove Discord OAuth token persistence, actual owner authorization, image generation, or live Discord delivery.
 - The website package includes the approved card artwork at `assets/cupid/on-king-couple-card.png` and `assets/cupid/on-king-divorce-card.png`. Deploy those files before testing the renderer, or set the template base URL to the deployed site's matching `assets/cupid` directory.
