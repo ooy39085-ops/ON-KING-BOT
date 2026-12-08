@@ -31,6 +31,16 @@ const ALLOWED_ORIGINS = [...new Set([
   ...DEFAULT_DASHBOARD_ORIGINS,
   ...(process.env.DASHBOARD_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)
 ])];
+function isAllowedDashboardOrigin(origin) {
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    return parsed.origin === origin && parsed.protocol === "https:" &&
+      /^deploy-preview-\\d+--onkofficial1510\\.netlify\\.app$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 const mutationWindows = new Map();
 
 function sendJson(response, status, payload, origin) {
@@ -254,7 +264,7 @@ function getGuild(client, guildId) {
 async function handleRequest(request, response, client, arthurAI, onKingSecurity, cupid, sweetMatchDashboard, voicePresence, adminLogs) {
   const requestUrl = new URL(request.url, "http://localhost");
   const origin = request.headers.origin || "";
-  const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : "";
+  const allowedOrigin = origin && isAllowedDashboardOrigin(origin) ? origin : "";
 
   if (origin && !allowedOrigin) return sendJson(response, 403, { error: "Origin นี้ไม่ได้รับอนุญาต" });
   if (request.method === "OPTIONS") {
