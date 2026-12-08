@@ -585,6 +585,7 @@ async function sendMemberBatch(guildId, members) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "apikey": process.env.SUPABASE_PUBLISHABLE_KEY,
         "x-onking-sync-secret": syncSecret
       },
       body: JSON.stringify({
