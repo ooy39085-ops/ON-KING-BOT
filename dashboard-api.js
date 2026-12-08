@@ -26,7 +26,7 @@ async function callMemberSync(payload) {
   if (!response.ok) throw Object.assign(new Error(result.error || "Discord member sync function failed"), { status: 502 });
   return result;
 }
-const DEFAULT_DASHBOARD_ORIGINS = ["https://onking1510u.netlify.app"];
+const DEFAULT_DASHBOARD_ORIGINS = ["https://onkofficial1510.netlify.app", "https://deploy-preview-3--onkofficial1510.netlify.app"];
 const ALLOWED_ORIGINS = [...new Set([
   ...DEFAULT_DASHBOARD_ORIGINS,
   ...(process.env.DASHBOARD_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)
@@ -210,6 +210,18 @@ function sanitizeCardSettings(input) {
   for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("Title") ? 48 : 100);
   const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
+  const storageHost = new URL(SUPABASE_URL).hostname;
+  for (const key of ["coupleBackgroundImageUrl", "divorceBackgroundImageUrl"]) {
+    if (input[key] === undefined) continue;
+    const value = String(input[key] || "").trim();
+    if (!value) { out[key] = ""; continue; }
+    let parsed;
+    try { parsed = new URL(value); } catch { const e = new Error("URL ภาพการ์ดไม่ถูกต้อง"); e.status = 400; throw e; }
+    if (value.length > 2048 || parsed.protocol !== "https:" || parsed.hostname !== storageHost || parsed.search || parsed.hash || !parsed.pathname.startsWith("/storage/v1/object/public/Site-Assets/cupid-cards/")) {
+      const e = new Error("ภาพการ์ดต้องเป็นไฟล์ที่อัปโหลดไว้ใน Site-Assets/cupid-cards เท่านั้น"); e.status = 400; throw e;
+    }
+    out[key] = parsed.toString();
+  }
   const bounds = {
     avatarLeftX: [80, 420], avatarRightX: [1000, 1290], avatarTop: [40, 180], avatarSize: [120, 300],
     titleY: [90, 220], messageY: [300, 410], dateY: [370, 460], nameY: [330, 450], footerY: [440, 505]
@@ -270,6 +282,30 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       return sendJson(response, 200, { ok: true, guilds: owned }, allowedOrigin);
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
   }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/link-discord-account") {
+    const body = await readJson(request);
+    const guildId = String(body.guildId || "");
+    const onKingGuildId = String(process.env.ONKING_GUILD_ID || "1551361241321312278");
+    if (guildId !== onKingGuildId) return sendJson(response, 400, { error: "ไม่อนุญาตให้เชื่อมบัญชีกับเซิร์ฟเวอร์นี้" }, allowedOrigin);
+    const actor = await getDiscordLinkedUser(request);
+    if (!actor.guilds.some(guild => guild.id === guildId)) {
+      return sendJson(response, 403, { error: "บัญชี Discord นี้ยังไม่ได้เข้าร่วมเซิร์ฟเวอร์ ON KING" }, allowedOrigin);
+    }
+    enforceMutationLimit(request, actor.user.id);
+    const linked = await callMemberSync({
+      action: "link_discord_account",
+      guild_id: guildId,
+      discord_user_id: String(actor.discordMe.id),
+      user_id: String(actor.user.id)
+    });
+    if (linked?.ok !== true) return sendJson(response, 502, { error: linked?.error || "เชื่อมบัญชี Discord กับรายชื่อสมาชิกไม่สำเร็จ" }, allowedOrigin);
+    return sendJson(response, 200, {
+      ok: true, linked: true, guildId, discordUserId: String(actor.discordMe.id),
+      message: "เชื่อมบัญชี Discord กับสมาชิก ON KING สำเร็จ"
+    }, allowedOrigin);
+  }
+
   if (request.method === "GET" && requestUrl.pathname === "/api/card-settings") {
     try {
       const guildId = requestUrl.searchParams.get("guildId");
