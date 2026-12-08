@@ -36,7 +36,7 @@ function isAllowedDashboardOrigin(origin) {
   try {
     const parsed = new URL(origin);
     return parsed.origin === origin && parsed.protocol === "https:" &&
-      /^deploy-preview-\\d+--onkofficial1510\\.netlify\\.app$/i.test(parsed.hostname);
+      /^deploy-preview-\d+--onkofficial1510\.netlify\.app$/i.test(parsed.hostname);
   } catch {
     return false;
   }
