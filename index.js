@@ -45,7 +45,7 @@ if (fs.existsSync(CONFIG_PATH)) {
   } catch (error) { console.error("อ่านการตั้งค่า Sweet Match ไม่สำเร็จ:", error.message); }
 }
 
-if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Hostrix");
+if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Enzonic");
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
@@ -612,7 +612,7 @@ function memberToPayload(member) {
 
 async function sendMemberBatch(guildId, members) {
   if (!syncSecret) {
-    console.warn("ยังไม่ได้ตั้ง DISCORD_SYNC_SECRET ใน Hostrix — ข้ามการซิงก์ข้อมูล");
+    console.warn("ยังไม่ได้ตั้ง DISCORD_SYNC_SECRET ใน Enzonic — ข้ามการซิงก์ข้อมูล");
     return false;
   }
 
@@ -892,7 +892,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           } catch (error) {
             console.error("บันทึกการตั้งค่า Sweet Match ไม่สำเร็จ:", error);
             await interaction.reply({
-              content: "บันทึกการตั้งค่าไม่ได้ กรุณาตรวจสอบว่า Hostrix อนุญาตให้บอทเขียนไฟล์ในโฟลเดอร์โปรเจกต์",
+              content: "บันทึกการตั้งค่าไม่ได้ กรุณาตรวจสอบว่า Enzonic อนุญาตให้บอทเขียนไฟล์ในโฟลเดอร์โปรเจกต์",
               ephemeral: true
             });
             return;
