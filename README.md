@@ -56,7 +56,7 @@ Never put `DISCORD_BOT_TOKEN`, `DISCORD_SYNC_SECRET`, `GEMINI_API_KEY`, or a Sup
 ## API integration and authorization
 - Website Owner/Admin routes validate the Supabase access token and the existing `user_roles` table.
 - The main Bot Dashboard routes validate the website Owner/Admin session. Discord OAuth management endpoints additionally verify the linked Discord identity and the selected guild permissions. Member linking validates the user's linked Discord identity.
-- `/api/security/config` controls ON KING Security. Its configured alert channel must be private; selected exempt channels are excluded from scanning. The bot needs Manage Messages in monitored channels and Send Messages in the private alert channel.
+- `/api/security/config` controls ON KING Security. The bot deliberately does not inspect or moderate messages until a private alert channel is configured; this fail-closed behavior prevents silent deletion without staff notification. Selected exempt channels are excluded from scanning. The bot needs Manage Messages in monitored channels and Send Messages in the private alert channel.
 - `/api/arthur-security/*` is report-only and separate from ON KING Security enforcement.
 - `/api/arthur-ai/config` stores Arthur Chat settings per Discord guild; `/api/arthur-ai/chat` serves the authenticated website chat page.
 - `/api/cupid/config`, `/api/sweet-match/config`, and `/api/voice-presence/config` manage their settings per guild.
