@@ -603,7 +603,20 @@ async function sendMemberBatch(guildId, members) {
     console.log(`ซิงก์สมาชิกสำเร็จ ${result.received} คน`);
     return true;
   } catch (error) {
-    console.error("เชื่อมต่อ Supabase ไม่สำเร็จ:", error.message);
+    const cause = error?.cause;
+    console.error("เชื่อมต่อ Supabase ไม่สำเร็จ:", {
+      name: error?.name || "UnknownError",
+      message: error?.message || String(error),
+      code: error?.code || cause?.code || null,
+      causeName: cause?.name || null,
+      causeMessage: cause?.message || null,
+      causeCode: cause?.code || null,
+      syscall: cause?.syscall || error?.syscall || null,
+      hostname: cause?.hostname || error?.hostname || null,
+      stack: typeof error?.stack === "string"
+        ? error.stack.split("\n").slice(0, 5).join("\n")
+        : null
+    });
     return false;
   }
 }
