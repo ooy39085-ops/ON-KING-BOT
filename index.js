@@ -17,10 +17,14 @@ const {
   StringSelectMenuBuilder
 } = require("discord.js");
 
-const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-presence");
+const voicePresence = require("./voice-presence");
+const { restoreVoicePresence, setPermanentVoiceChannel } = voicePresence;
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
+const { createArthurSecurity } = require("./arthur-security");
+const { createOnKingSecurity } = require("./onking-security");
+const { createAdminLogs } = require("./admin-logs");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -41,11 +45,14 @@ if (fs.existsSync(CONFIG_PATH)) {
   } catch (error) { console.error("อ่านการตั้งค่า Sweet Match ไม่สำเร็จ:", error.message); }
 }
 
-if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Hostrix");
+if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Enzonic");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
 const arthurAI = createArthurAI();
+const arthurSecurity = createArthurSecurity(client);
+const onKingSecurity = createOnKingSecurity(client);
+const adminLogs = createAdminLogs(client);
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
@@ -232,6 +239,35 @@ async function sendPanel(channel) {
       )
     ]
   });
+}
+
+function getSweetMatchDashboardConfig(guildId) {
+  const settings = sweetSettings[String(guildId)] || {};
+  return { panelChannelId: settings.panelChannelId || "", categoryChannelId: settings.categoryChannelId || "" };
+}
+
+async function configureSweetMatchDashboard(guildId, panelChannelId, categoryChannelId) {
+  const guild = client.guilds.cache.get(String(guildId));
+  if (!guild) throw new Error("ไม่พบเซิร์ฟเวอร์ Discord");
+  const panelChannel = await guild.channels.fetch(String(panelChannelId || "")).catch(() => null);
+  const category = await guild.channels.fetch(String(categoryChannelId || "")).catch(() => null);
+  if (!panelChannel || panelChannel.type !== ChannelType.GuildText) throw new Error("กรุณาเลือกห้องข้อความสำหรับแผง Sweet Match");
+  if (!category || category.type !== ChannelType.GuildCategory) throw new Error("กรุณาเลือกหมวดหมู่ห้องเสียงสำหรับ Sweet Match");
+  const me = guild.members.me || await guild.members.fetchMe();
+  const panelPermissions = panelChannel.permissionsFor(me);
+  const categoryPermissions = category.permissionsFor(me);
+  if (!panelPermissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+    throw new Error("บอทต้องมี View Channel, Send Messages และ Embed Links ในห้องแผง Sweet Match");
+  }
+  if (!categoryPermissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.MoveMembers])) {
+    throw new Error("บอทต้องมี View Channel, Manage Channels และ Move Members ในหมวดหมู่ Sweet Match");
+  }
+  const previous = getSweetMatchDashboardConfig(guild.id);
+  const changed = previous.panelChannelId !== panelChannel.id || previous.categoryChannelId !== category.id;
+  sweetSettings[guild.id] = { ...(sweetSettings[guild.id] || {}), panelChannelId: panelChannel.id, categoryChannelId: category.id };
+  saveSweetSettings();
+  if (changed) await sendPanel(panelChannel);
+  return { ...getSweetMatchDashboardConfig(guild.id), panelPosted: changed };
 }
 
 async function removeFromQueue(guildId, userId) {
@@ -576,7 +612,7 @@ function memberToPayload(member) {
 
 async function sendMemberBatch(guildId, members) {
   if (!syncSecret) {
-    console.warn("ยังไม่ได้ตั้ง DISCORD_SYNC_SECRET ใน Hostrix — ข้ามการซิงก์ข้อมูล");
+    console.warn("ยังไม่ได้ตั้ง DISCORD_SYNC_SECRET ใน Enzonic — ข้ามการซิงก์ข้อมูล");
     return false;
   }
 
@@ -618,6 +654,38 @@ async function sendMemberBatch(guildId, members) {
         ? error.stack.split("\n").slice(0, 5).join("\n")
         : null
     });
+    return false;
+  }
+}
+
+async function syncGangRoleMembership(member, roleIds = [...member.roles.cache.keys()]) {
+  if (!syncSecret || !member?.guild?.id || !member?.id || !Array.isArray(roleIds)) return false;
+  try {
+    const response = await fetch(syncUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-onking-sync-secret": syncSecret
+      },
+      body: JSON.stringify({
+        action: "sync_gang_member",
+        guild_id: member.guild.id,
+        discord_user_id: member.id,
+        role_ids: roleIds
+      })
+    });
+    if (!response.ok) {
+      const details = await response.text().catch(() => "");
+      console.error("ซิงก์สมาชิกแก๊งค์ไป Supabase ไม่สำเร็จ:", response.status, details.slice(0, 300));
+      return false;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (result.changes?.length) {
+      console.log("ON KING GANG SYNC:", member.user?.tag || member.id, result.changes);
+    }
+    return true;
+  } catch (error) {
+    console.error("เชื่อมต่อระบบ Gang Sync ไม่สำเร็จ:", error.message);
     return false;
   }
 }
@@ -682,8 +750,13 @@ client.on(Events.GuildMemberAdd, async (member) => {
   await sendMemberBatch(member.guild.id, [member]);
 });
 
-client.on(Events.GuildMemberUpdate, async (_oldMember, newMember) => {
+client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
   await sendMemberBatch(newMember.guild.id, [newMember]);
+  const oldRoles = new Set(oldMember.roles.cache.keys());
+  const newRoles = new Set(newMember.roles.cache.keys());
+  const rolesChanged = oldRoles.size !== newRoles.size ||
+    [...oldRoles].some(roleId => !newRoles.has(roleId));
+  if (rolesChanged) await syncGangRoleMembership(newMember);
 });
 
 client.on(Events.GuildMemberRemove, async (member) => {
@@ -706,6 +779,9 @@ client.on(Events.GuildMemberRemove, async (member) => {
   }
 
   if (!syncSecret) return;
+  // Remove mapped ordinary gang memberships when a linked member leaves this guild.
+  // The Edge Function preserves gang leaders and other non-member gang roles.
+  await syncGangRoleMembership(member, []);
   const payload = memberToPayload(member);
   payload.is_in_guild = false;
 
@@ -741,7 +817,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
         const selectedChannel = interaction.options.getChannel("channel", true);
         try {
-          arthurAI.setChannel(selectedChannel.id);
+          arthurAI.setChannel(selectedChannel.id, interaction.guildId);
           await interaction.reply({ content: `ตั้งค่าห้อง ARTHUR AI สำเร็จแล้วครับ 👑\\nอาเธอร์จะตอบข้อความในห้อง ${selectedChannel} เท่านั้น`, ephemeral: true });
         } catch (error) {
           console.error("ตั้งค่าห้อง ARTHUR ไม่สำเร็จ:", error);
@@ -830,7 +906,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           } catch (error) {
             console.error("บันทึกการตั้งค่า Sweet Match ไม่สำเร็จ:", error);
             await interaction.reply({
-              content: "บันทึกการตั้งค่าไม่ได้ กรุณาตรวจสอบว่า Hostrix อนุญาตให้บอทเขียนไฟล์ในโฟลเดอร์โปรเจกต์",
+              content: "บันทึกการตั้งค่าไม่ได้ กรุณาตรวจสอบว่า Enzonic อนุญาตให้บอทเขียนไฟล์ในโฟลเดอร์โปรเจกต์",
               ephemeral: true
             });
             return;
@@ -951,6 +1027,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+  adminLogs.onVoiceStateUpdate(oldState, newState).catch(error => console.error("[ON KING ADMIN LOGS] Voice event failed:", error.message));
   if (oldState.channelId && !newState.channelId) {
     const queued = await removeFromQueue(oldState.guild.id, oldState.id);
     if (queued) {
@@ -997,9 +1074,19 @@ client.on(Events.ChannelDelete, (channel) => {
   }
 });
 
+client.on(Events.MessageDelete, message => adminLogs.onMessageDelete(message));
+client.on(Events.MessageUpdate, (oldMessage, newMessage) => adminLogs.onMessageUpdate(oldMessage, newMessage));
+
 client.on(Events.MessageCreate, async (message) => {
+  let blockedBySecurity = false;
   try {
-    await arthurAI.handleMessage(message);
+    blockedBySecurity = await onKingSecurity.inspectMessage(message);
+  } catch (error) {
+    console.error("ON KING SECURITY message handler error:", error);
+  }
+  try {
+    arthurSecurity.inspectMessage(message);
+    if (!blockedBySecurity) await arthurAI.handleMessage(message);
   } catch (error) {
     console.error("ARTHUR message handler error:", error);
   }
@@ -1013,7 +1100,10 @@ process.on("unhandledRejection", (error) => {
   console.error("Unhandled promise rejection:", error);
 });
 
-startDashboardApi(client);
+startDashboardApi(client, arthurAI, onKingSecurity, cupid, {
+  getConfig: getSweetMatchDashboardConfig,
+  setConfig: configureSweetMatchDashboard
+}, voicePresence, adminLogs);
 
 client.login(token).catch((error) => {
   console.error("เข้าสู่ระบบ Discord ไม่สำเร็จ:", error.message);
