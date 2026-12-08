@@ -8,6 +8,8 @@ const CONFIG_PATH = path.join(process.cwd(), "on-king-arthur-security.json");
 const SHORTENERS = new Set(["bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "rb.gy", "rebrand.ly", "shorturl.at", "ow.ly", "buff.ly", "lnkd.in"]);
 const SUSPICIOUS_TLDS = new Set(["zip", "mov", "click", "top", "work", "country", "gq", "tk", "ml", "cf"]);
 const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>{}]+/gi;
+const REPORT_COOLDOWN_MS = 60_000;
+const lastReportAt = new Map();
 
 function readConfig() {
   try {
@@ -62,11 +64,40 @@ function setReportChannel(guildId, channelId) {
   writeConfig(all);
   return getGuildConfig(guildId);
 }
+function isPrivateReportChannel(channel, guild, botUserId) {
+  if (!channel || !guild || !channel.isTextBased?.() || typeof channel.send !== "function" ||
+      typeof channel.permissionsFor !== "function") return false;
+
+  const everyoneCanView = channel.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel);
+  if (everyoneCanView !== false) return false;
+
+  const unsafeRoleAccess = [...(channel.permissionOverwrites?.cache?.values() || [])].some(overwrite => {
+    if (overwrite.type !== 0 || overwrite.id === guild.roles.everyone.id ||
+        !overwrite.allow?.has(PermissionFlagsBits.ViewChannel)) return false;
+    const role = guild.roles.cache.get(overwrite.id);
+    return !role || (!role.permissions.has(PermissionFlagsBits.Administrator) &&
+      !role.permissions.has(PermissionFlagsBits.ManageGuild));
+  });
+  if (unsafeRoleAccess) return false;
+
+  const unsafeMemberAccess = [...(channel.permissionOverwrites?.cache?.values() || [])].some(overwrite =>
+    overwrite.type === 1 && overwrite.id !== botUserId && overwrite.id !== guild.ownerId &&
+    overwrite.allow?.has(PermissionFlagsBits.ViewChannel)
+  );
+  if (unsafeMemberAccess) return false;
+
+  const botMember = guild.members.me;
+  return Boolean(botMember && channel.permissionsFor(botMember)?.has([
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.SendMessages
+  ]));
+}
+
 async function sendLinkReport(message, results) {
   const config = getGuildConfig(message.guild.id);
   if (!config.enabled || !config.reportChannelId) return false;
   const channel = await message.guild.channels.fetch(config.reportChannelId).catch(() => null);
-  if (!channel || !channel.isTextBased() || typeof channel.send !== "function") return false;
+  if (!isPrivateReportChannel(channel, message.guild, message.client?.user?.id)) return false;
   const lines = results.map((item, index) => {
     const label = item.verdict === "review" ? "ควรตรวจสอบ" : "ยังยืนยันความปลอดภัยไม่ได้";
     return (index + 1) + ". " + label + "\nลิงก์: " + item.url + "\nเหตุผล: " + item.reasons.join(" • ");
@@ -142,4 +173,4 @@ function createArthurSecurity(client) {
     setReportChannel
   };
 }
-module.exports = { createArthurSecurity, inspectUrl, extractLinks, buildGuildReport };
+module.exports = { createArthurSecurity, inspectUrl, extractLinks, buildGuildReport, isPrivateReportChannel, REPORT_COOLDOWN_MS };
