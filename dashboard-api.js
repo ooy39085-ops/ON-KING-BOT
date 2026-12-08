@@ -9,7 +9,7 @@ const CARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-card-settings.json"
 const PORT = Number(process.env.PORT || 8080);
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "";
-const DEFAULT_DASHBOARD_ORIGINS = ["https://onking1510u.netlify.app"];
+const DEFAULT_DASHBOARD_ORIGINS = ["https://onking1510u.netlify.app", "https://deploy-preview-3--onkofficial1510.netlify.app"];
 const ALLOWED_ORIGINS = [...new Set([
   ...DEFAULT_DASHBOARD_ORIGINS,
   ...(process.env.DASHBOARD_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)
@@ -122,7 +122,7 @@ async function getAuthenticatedAdmin(request) {
 
 async function getDiscordLinkedUser(request) {
   if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
-  const match = String(request.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+  const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) { const e = new Error("กรุณาเข้าสู่ระบบเว็บไซต์ก่อน"); e.status = 401; throw e; }
   const accessToken = match[1];
   const userResponse = await fetch(SUPABASE_URL + "/auth/v1/user", { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + accessToken } });
