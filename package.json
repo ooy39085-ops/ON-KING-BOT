@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check onking-security.js && node --check admin-logs.js && node --check arthur-ai.js && node --check arthur-security.js && node --check dashboard-api.js && node --check voice-presence.js && node --check cupid.js && node --check card-renderer.js && node -e \"const c=require('./cupid'); if (!Array.isArray(c.commands) || typeof c.handle !== 'function' || typeof c.restore !== 'function' || typeof c.getGuildSettings !== 'function' || typeof c.configureGuild !== 'function') process.exit(1); console.log('CUPID module load OK; commands:', c.commands.map(x => x.name).join(', '))\" && node scripts/check-arthur-config.js && node scripts/check-security-config.js && node scripts/check-arthur-security.js"
+    "check": "node --check index.js && node --check onking-security.js && node --check admin-logs.js && node --check arthur-ai.js && node --check arthur-security.js && node --check dashboard-api.js && node --check voice-presence.js && node --check cupid.js && node --check card-renderer.js && node -e \"const c=require('./cupid'); if (!Array.isArray(c.commands) || typeof c.handle !== 'function' || typeof c.restore !== 'function' || typeof c.getGuildSettings !== 'function' || typeof c.configureGuild !== 'function') process.exit(1); console.log('CUPID module load OK; commands:', c.commands.map(x => x.name).join(', '))\" && node scripts/check-arthur-config.js && node scripts/check-arthur-chat-concurrency.js && node scripts/check-security-config.js && node scripts/check-arthur-security.js"
   },
   "engines": {
     "node": ">=20"
