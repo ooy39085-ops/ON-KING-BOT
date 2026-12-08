@@ -47,7 +47,7 @@ if (fs.existsSync(CONFIG_PATH)) {
 
 if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Hostrix");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
 const arthurAI = createArthurAI();
 const arthurSecurity = createArthurSecurity(client);
