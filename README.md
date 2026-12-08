@@ -41,7 +41,7 @@ Set credentials as environment variables in Enzonic; never put their values in G
 - `SUPABASE_PUBLISHABLE_KEY` or `SUPABASE_ANON_KEY`
 - `GEMINI_API_KEY` (required for live Arthur Chat responses)
 - `GEMINI_MODEL` (optional; source default applies)
-- `DASHBOARD_ORIGINS` (comma-separated exact website origins; defaults include `https://onkofficial1510.netlify.app` and `https://deploy-preview-3--onkofficial1510.netlify.app`)
+- `DASHBOARD_ORIGINS` (comma-separated exact custom website origins; the API also allows HTTPS Netlify Deploy Preview hostnames matching `deploy-preview-<number>--onkofficial1510.netlify.app`. Remove any retired `onking1510u.netlify.app` entry from this environment variable.)
 - `PORT` (provided by the hosting platform; Dashboard API listens on this port)
 - `ONKING_CUPID_CARD_TEMPLATE_BASE_URL` (optional legacy template fallback; if unset, CUPID uses the uploaded per-guild image or its built-in SVG fallback)
 
