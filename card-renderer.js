@@ -57,23 +57,42 @@ function makeSvg(aName, bName, dateText, ended, cfg) {
   <text x="768" y="492" text-anchor="middle" font-family="Georgia,serif" font-size="15" fill="${accent}" letter-spacing="4">ON KING COMMUNITY • CUPID</text>
   </svg>`);
 }
+async function fetchCardBackground(url) {
+  const value = String(url || "").trim();
+  if (!value) return null;
+  const supabaseHost = new URL(process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").hostname;
+  const parsed = new URL(value);
+  if (parsed.protocol !== "https:" || parsed.hostname !== supabaseHost || parsed.search || parsed.hash || !parsed.pathname.startsWith("/storage/v1/object/public/Site-Assets/cupid-cards/")) {
+    throw new Error("URL พื้นหลังการ์ดไม่ผ่านการตรวจสอบ");
+  }
+  const response = await fetch(parsed.toString(), { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length || buffer.length > 8 * 1024 * 1024) throw new Error("ไฟล์พื้นหลังการ์ดมีขนาดไม่ถูกต้อง");
+  return sharp(buffer, { limitInputPixels: 40000000 }).resize(1536, 512, { fit: "cover" }).png().toBuffer();
+}
 async function renderRelationshipCard(client, relationship, ended = false) {
   const cfg = readSettings(relationship.guildId);
   const a = await client.users.fetch(relationship.user1).catch(() => null);
   const b = await client.users.fetch(relationship.user2).catch(() => null);
   const date = new Date(ended ? relationship.endedAt : relationship.createdAt);
   const dateText = date.toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long", timeStyle: "short" });
-  const baseUrl = String(process.env.ONKING_CUPID_CARD_TEMPLATE_BASE_URL || "https://onking1510u.netlify.app/assets/cupid").replace(/\/$/, "");
-  const templateUrl = baseUrl + (ended ? "/on-king-divorce-card.png" : "/on-king-couple-card.png");
   let base;
+  const customBackground = ended ? cfg.divorceBackgroundImageUrl : cfg.coupleBackgroundImageUrl;
   try {
-    const response = await fetch(templateUrl);
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    base = Buffer.from(await response.arrayBuffer());
+    base = await fetchCardBackground(customBackground);
   } catch (error) {
-    console.warn("ไม่สามารถโหลดภาพต้นแบบ CUPID ได้ ใช้พื้นหลังสำรอง:", error.message);
-    base = await sharp(makeSvg(a?.username || "สมาชิก 1", b?.username || "สมาชิก 2", dateText, ended, cfg)).png().toBuffer();
+    console.warn("โหลดภาพพื้นหลัง CUPID ที่กำหนดเองไม่สำเร็จ ใช้พื้นหลังสำรอง:", error.message);
   }
+  if (!base && process.env.ONKING_CUPID_CARD_TEMPLATE_BASE_URL) {
+    const baseUrl = String(process.env.ONKING_CUPID_CARD_TEMPLATE_BASE_URL).replace(/\/$/, "");
+    try {
+      const response = await fetch(baseUrl + (ended ? "/on-king-divorce-card.png" : "/on-king-couple-card.png"), { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      base = await sharp(Buffer.from(await response.arrayBuffer()), { limitInputPixels: 40000000 }).resize(1536, 512, { fit: "cover" }).png().toBuffer();
+    } catch (error) { console.warn("โหลดภาพต้นแบบ CUPID ไม่สำเร็จ:", error.message); }
+  }
+  if (!base) base = await sharp(makeSvg(a?.username || "สมาชิก 1", b?.username || "สมาชิก 2", dateText, ended, cfg)).png().toBuffer();
   const bg1 = color(ended ? cfg.divorceBackground1 : cfg.coupleBackground1, ended ? "#160a12" : "#ff4f91");
   const bg2 = color(ended ? cfg.divorceBackground2 : cfg.coupleBackground2, ended ? "#08090e" : "#2b0922");
   const accent = color(cfg.accent, "#e8bd63");
