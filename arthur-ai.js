@@ -1,4 +1,5 @@
 "use strict";
+const { getKnowledgeContext } = require("./arthur-knowledge");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -134,7 +135,7 @@ function createArthurAI(options = {}) {
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION + " The member's chosen name for you in this conversation is " + getNickname(guildId, userId) + "." }]
+          parts: [{ text: SYSTEM_INSTRUCTION + "\n\n" + getKnowledgeContext() + "\n\nThe member's chosen name for you in this conversation is " + getNickname(guildId, userId) + "." }]
         },
         contents,
         generationConfig: { maxOutputTokens: 600 }
