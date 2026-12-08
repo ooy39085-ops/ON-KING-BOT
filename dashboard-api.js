@@ -44,22 +44,31 @@ function sendJson(response, status, payload, origin) {
 
 function readJson(request) {
   return new Promise((resolve, reject) => {
-    let raw = "";
+    const chunks = [];
+    let totalBytes = 0;
     let rejected = false;
     request.on("data", chunk => {
       if (rejected) return;
-      raw += chunk.toString("utf8");
-      if (Buffer.byteLength(raw, "utf8") > 32 * 1024) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buffer.length;
+      if (totalBytes > 32 * 1024) {
         rejected = true;
+        chunks.length = 0;
         reject(Object.assign(new Error("คำขอมีขนาดใหญ่เกินไป"), { status: 413 }));
         request.resume();
+        return;
       }
+      chunks.push(buffer);
     });
     request.on("end", () => {
       if (rejected) return;
-      if (!raw) return resolve({});
-      try { resolve(JSON.parse(raw)); }
-      catch { reject(Object.assign(new Error("รูปแบบ JSON ไม่ถูกต้อง"), { status: 400 })); }
+      if (!totalBytes) return resolve({});
+      try {
+        const raw = Buffer.concat(chunks, totalBytes).toString("utf8");
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(Object.assign(new Error("รูปแบบ JSON ไม่ถูกต้อง"), { status: 400 }));
+      }
     });
     request.on("error", error => {
       if (!rejected) reject(error);
