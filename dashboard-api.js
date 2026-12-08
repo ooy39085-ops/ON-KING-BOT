@@ -264,8 +264,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
   if (request.method === "GET" && requestUrl.pathname === "/api/card-settings") {
     try {
       const guildId = requestUrl.searchParams.get("guildId");
-      await getAuthenticatedAdmin(request);
-      getGuild(client, guildId);
+      await requireDiscordGuildOwner(request, client, guildId);
       const settings = readAllCardSettings()[guildId] || {};
       return sendJson(response, 200, { ok: true, settings }, allowedOrigin);
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
@@ -274,9 +273,8 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
     try {
       const body = await readJson(request);
       const guildId = String(body.guildId || "");
-      const actor = await getAuthenticatedAdmin(request);
+      const actor = await requireDiscordGuildOwner(request, client, guildId);
       enforceMutationLimit(request, actor.user.id);
-      getGuild(client, guildId);
       const settings = readAllCardSettings();
       settings[guildId] = { ...(settings[guildId] || {}), ...sanitizeCardSettings(body.settings || {}), updatedAt: new Date().toISOString() };
       saveAllCardSettings(settings);
