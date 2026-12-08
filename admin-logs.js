@@ -78,8 +78,11 @@ function createAdminLogs(client) {
       const now = Date.now();
       const entry = [...logs.entries.values()].find(item => {
         if (String(item.targetId || item.target?.id || "") !== String(targetId)) return false;
-        if (now - item.createdTimestamp > 12000) return false;
-        if (channelId && item.extra?.channel?.id && item.extra.channel.id !== channelId) return false;
+        const age = now - Number(item.createdTimestamp || 0);
+        if (!Number.isFinite(age) || age < 0 || age > 12000) return false;
+        // Require an exact channel match before attributing an action to a moderator.
+        // If Discord omits channel metadata, report the executor as unknown rather than guessing.
+        if (channelId && String(item.extra?.channel?.id || "") !== String(channelId)) return false;
         return true;
       });
       return entry?.executor || null;
