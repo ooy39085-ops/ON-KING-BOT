@@ -91,6 +91,6 @@ The following are runtime data/configuration files and must not be overwritten w
 
 - GitHub Actions runs `npm run check`; it checks JavaScript syntax and selected module/config isolation smoke tests. It does not log into Discord or change production.
 - Website CI checks JavaScript syntax, Netlify config generation, and required dashboard hooks.
-- A passing CI run does not prove live Discord permissions, Supabase OAuth linking, Edge Function behavior, Netlify environment variables, or Hostrix routing.
+- A passing CI run does not prove live Discord permissions, Supabase OAuth linking, Edge Function behavior, Netlify environment variables, or Enzonic routing.
 - Before release, complete controlled staging tests for: ordinary-member denial, Owner/Admin access, member Discord linking, gang creation/role mapping/member add-remove in both directions, ON KING Security delete/alert/exemptions, private Admin Logs, CUPID panels, Sweet Match room creation, Voice Presence, card rendering, and Arthur web/Discord chat.
 - Keep both PRs in draft until those checks are complete. No production deploy or merge is authorized by this status document.
