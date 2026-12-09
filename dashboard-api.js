@@ -191,20 +191,6 @@ function getGuild(client, guildId) {
 }
 
 const DASHBOARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-dashboard-settings.json");
-function readDashboardSettings() {
-  try {
-    const value = JSON.parse(fs.readFileSync(DASHBOARD_SETTINGS_FILE, "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    return {};
-  }
-}
-function writeDashboardSettings(value) {
-  const temp = DASHBOARD_SETTINGS_FILE + ".tmp";
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2), "utf8");
-  fs.renameSync(temp, DASHBOARD_SETTINGS_FILE);
-}
 function isSnowflake(value) { return /^\\d{15,25}$/.test(String(value || "")); }
 
 async function handleRequest(request, response, client) {
@@ -308,18 +294,12 @@ async function handleRequest(request, response, client) {
 
     if (request.method === "GET" && requestUrl.pathname === "/api/sweet-match/config") {
       const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
-      const file = path.join(process.cwd(), "sweet-match-config.json");
-      let all = {};
-      try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
-      return sendJson(response, 200, { ok: true, config: all[guild.id] || {} }, allowedOrigin);
+      return sendJson(response, 200, { ok: true, config: client.getSweetMatchSettings?.(guild.id) || {} }, allowedOrigin);
     }
     if (request.method === "POST" && requestUrl.pathname === "/api/sweet-match/config") {
       enforceMutationLimit(request, actor.user.id);
       const body = await readJson(request);
       const guild = getGuild(client, body.guildId);
-      const file = path.join(process.cwd(), "sweet-match-config.json");
-      let all = {};
-      try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
       const panel = String(body.panelChannelId || "");
       const category = String(body.categoryChannelId || "");
       const panelChannel = panel ? await guild.channels.fetch(panel).catch(() => null) : null;
@@ -327,9 +307,9 @@ async function handleRequest(request, response, client) {
       if (!panelChannel || panelChannel.type !== 0 || !categoryChannel || categoryChannel.type !== 4) return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความและหมวดหมู่ห้องเสียงให้ถูกต้อง" }, allowedOrigin);
       const me = await guild.members.fetchMe();
       if (!panelChannel.permissionsFor(me)?.has(["ViewChannel", "SendMessages", "EmbedLinks"]) || !categoryChannel.permissionsFor(me)?.has(["ViewChannel", "ManageChannels", "MoveMembers"])) return sendJson(response, 403, { error: "บอทยังไม่มีสิทธิ์ที่จำเป็นในห้องหรือหมวดหมู่ที่เลือก" }, allowedOrigin);
-      all[guild.id] = { ...(all[guild.id] || {}), panelChannelId: panel, categoryChannelId: category };
-      const temp = file + ".tmp"; fs.writeFileSync(temp, JSON.stringify(all, null, 2)); fs.renameSync(temp, file);
-      return sendJson(response, 200, { ok: true, config: all[guild.id], message: "บันทึกการตั้งค่า Sweet Match แล้ว" }, allowedOrigin);
+      const config = client.setSweetMatchSettings?.(guild.id, { panelChannelId: panel, categoryChannelId: category });
+      if (!config) return sendJson(response, 503, { error: "Sweet Match ยังไม่พร้อมบันทึกการตั้งค่า" }, allowedOrigin);
+      return sendJson(response, 200, { ok: true, config, message: "บันทึกการตั้งค่า Sweet Match แล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/cupid/config") {
