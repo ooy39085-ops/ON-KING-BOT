@@ -1029,6 +1029,7 @@ client.on(Events.ChannelDelete, (channel) => {
 
 const DASHBOARD_SETTINGS_PATH = path.join(process.cwd(), "on-king-dashboard-settings.json");
 const securityMessageWindows = new Map();
+const securityRecentContents = new Map();
 function readDashboardSettingsSafe() {
   try { const data = JSON.parse(fs.readFileSync(DASHBOARD_SETTINGS_PATH, "utf8")); return data && typeof data === "object" ? data : {}; }
   catch (error) { if (error.code !== "ENOENT") console.error("อ่าน Dashboard settings ไม่สำเร็จ:", error.message); return {}; }
@@ -1058,8 +1059,17 @@ async function handleOnKingSecurity(message) {
   const key = message.guild.id + ":" + message.author.id;
   const history = (securityMessageWindows.get(key) || []).filter(time => now - time < Math.max(2, Number(config.windowSeconds) || 5) * 1000);
   history.push(now); securityMessageWindows.set(key, history);
-  const duplicateCount = history.length;
-  const spamViolation = config.antiSpam && (duplicateCount > Math.max(2, Number(config.maxMessages) || 5) || (content && history.length >= Math.max(2, Number(config.maxDuplicate) || 3) && history.length >= 3));
+  const duplicateKey = key + ":" + content.slice(0, 180);
+  const duplicates = (securityRecentContents.get(duplicateKey) || []).filter(time => now - time < Math.max(2, Number(config.windowSeconds) || 5) * 1000);
+  duplicates.push(now); securityRecentContents.set(duplicateKey, duplicates);
+  const mentionCount = message.mentions.users.size + message.mentions.roles.size + (message.mentions.everyone ? 1 : 0);
+  const emojiCount = (content.match(/<a?:[a-zA-Z0-9_]+:\\d+>/g) || []).length + (content.match(/[\\p{Extended_Pictographic}]/gu) || []).length;
+  const spamViolation = config.antiSpam && (
+    history.length > Math.max(2, Number(config.maxMessages) || 5) ||
+    (content && duplicates.length >= Math.max(2, Number(config.maxDuplicate) || 3)) ||
+    mentionCount > Math.max(1, Number(config.maxMentions) || 5) ||
+    emojiCount > Math.max(1, Number(config.maxEmoji) || 10)
+  );
   if (!linkViolation && !spamViolation) return;
   const me = await message.guild.members.fetchMe().catch(() => null);
   if (me?.permissionsIn(message.channel).has("ManageMessages")) await message.delete().catch(() => {});
