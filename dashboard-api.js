@@ -5,6 +5,12 @@ const { GatewayIntentBits } = require("discord.js");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
+const {
+  getPermanentVoiceChannelId,
+  getPermanentVoiceConnection,
+  setPermanentVoiceChannel,
+  setPermanentVoiceMute
+} = require("./voice-presence");
 const CARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-card-settings.json");
 
 const PORT = Number(process.env.PORT || 8080);
@@ -271,6 +277,59 @@ async function handleRequest(request, response, client) {
         .map(channel => ({ id: channel.id, name: channel.name, type: channel.type, parentId: channel.parentId || null }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return sendJson(response, 200, { ok: true, channels }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/voice-channels") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      await guild.channels.fetch().catch(() => null);
+      const channels = [...guild.channels.cache.values()]
+        .filter(channel => channel.isVoiceBased() && channel.type === 2)
+        .map(channel => ({ id: channel.id, name: channel.name, type: channel.type, parentId: channel.parentId || null }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return sendJson(response, 200, { ok: true, channels }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/voice-presence/config") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      const channelId = getPermanentVoiceChannelId(guild.id);
+      const connection = getPermanentVoiceConnection(guild.id);
+      return sendJson(response, 200, {
+        ok: true,
+        config: {
+          channelId,
+          connected: Boolean(connection && connection.state && connection.state.status === "ready"),
+          muted: Boolean(connection && connection.joinConfig && connection.joinConfig.selfMute)
+        }
+      }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/voice-presence/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guild = getGuild(client, body.guildId);
+      if (!client.isReady()) return sendJson(response, 503, { error: "บอทยังเชื่อมต่อ Discord ไม่สำเร็จ" }, allowedOrigin);
+      const channel = await setPermanentVoiceChannel(client, guild.id, String(body.channelId || ""));
+      return sendJson(response, 200, {
+        ok: true,
+        message: "บันทึกและเชื่อมต่อห้องเสียงประจำแล้ว",
+        config: {
+          channelId: channel.id,
+          connected: Boolean(getPermanentVoiceConnection(guild.id) && getPermanentVoiceConnection(guild.id).state.status === "ready"),
+          muted: Boolean(getPermanentVoiceConnection(guild.id)?.joinConfig?.selfMute)
+        }
+      }, allowedOrigin);
+    }
+
+    if (request.method === "POST" && requestUrl.pathname === "/api/voice-presence/mute") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guild = getGuild(client, body.guildId);
+      if (typeof body.muted !== "boolean") return sendJson(response, 400, { error: "กรุณาระบุสถานะไมค์ที่ต้องการ" }, allowedOrigin);
+      await setPermanentVoiceMute(guild.id, body.muted);
+      return sendJson(response, 200, {
+        ok: true,
+        message: body.muted ? "ปิดไมค์บอทแล้ว" : "เปิดไมค์บอทแล้ว"
+      }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/guild-presences") {
