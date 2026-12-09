@@ -744,8 +744,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
           arthurAI.setChannel(selectedChannel.id);
           await interaction.reply({ content: `ตั้งค่าห้อง ARTHUR AI สำเร็จแล้วครับ 👑\\nอาเธอร์จะตอบข้อความในห้อง ${selectedChannel} เท่านั้น`, ephemeral: true });
         } catch (error) {
-          console.error("ตั้งค่าห้อง ARTHUR ไม่สำเร็จ:", error);
-          await interaction.reply({ content: "บันทึกห้อง ARTHUR ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์เขียนไฟล์ของโฮสต์ครับ", ephemeral: true });
+          console.error("ตั้งค่าห้อง ARTHUR ไม่สำเร็จ:", {
+            name: error?.name || "UnknownError",
+            message: error?.message || String(error),
+            channelId: selectedChannel?.id || null,
+            guildId: interaction.guildId || null,
+            stack: typeof error?.stack === "string"
+              ? error.stack.split("\n").slice(0, 6).join("\n")
+              : null
+          });
+          await interaction.reply({
+            content: "ตั้งค่าห้อง ARTHUR ไม่สำเร็จ: " + (error?.message || "เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ") + "\nกรุณาส่งข้อความนี้ให้ผู้ดูแลตรวจสอบครับ",
+            ephemeral: true
+          });
         }
         return;
       }
@@ -940,10 +951,20 @@ client.on(Events.InteractionCreate, async (interaction) => {
       });
     }
   } catch (error) {
-    console.error("Sweet Match interaction error:", error);
+    console.error("ON KING interaction error:", {
+      commandName: interaction.commandName || null,
+      customId: interaction.customId || null,
+      guildId: interaction.guildId || null,
+      userId: interaction.user?.id || null,
+      name: error?.name || "UnknownError",
+      message: error?.message || String(error),
+      stack: typeof error?.stack === "string"
+        ? error.stack.split("\n").slice(0, 6).join("\n")
+        : null
+    });
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
       await interaction.reply({
-        content: "ระบบ Sweet Match ขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้งครับ",
+        content: "ระบบ ON KING ขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้งครับ",
         ephemeral: true
       }).catch(() => {});
     }
