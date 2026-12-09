@@ -131,7 +131,7 @@ async function getAuthenticatedAdmin(request) {
 
 async function getDiscordLinkedUser(request) {
   if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
-  const match = String(request.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+  const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) { const e = new Error("กรุณาเข้าสู่ระบบเว็บไซต์ก่อน"); e.status = 401; throw e; }
   const accessToken = match[1];
   const userResponse = await fetch(SUPABASE_URL + "/auth/v1/user", { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + accessToken } });
