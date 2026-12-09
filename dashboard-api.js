@@ -258,6 +258,109 @@ async function handleRequest(request, response, client) {
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
   }
 
+  if (request.method === "POST" && requestUrl.pathname === "/api/link-discord-account") {
+    try {
+      const actor = await getDiscordLinkedUser(request);
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guildId = String(body.guildId || "");
+      if (!/^\\d{15,22}$/.test(guildId)) {
+        return sendJson(response, 400, { error: "กรุณาระบุ Discord Server ID ให้ถูกต้อง" }, allowedOrigin);
+      }
+
+      if (!actor.guilds.some(guild => guild.id === guildId)) {
+        return sendJson(response, 403, { error: "บัญชี Discord นี้ไม่ได้เป็นสมาชิกของเซิร์ฟเวอร์ ON KING" }, allowedOrigin);
+      }
+
+      const syncSecret = process.env.DISCORD_SYNC_SECRET || "";
+      if (!syncSecret) {
+        return sendJson(response, 503, { error: "ยังไม่ได้ตั้งค่า DISCORD_SYNC_SECRET บน Hostrix" }, allowedOrigin);
+      }
+
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild || !client.isReady()) {
+        return sendJson(response, 503, { error: "ON KING BOT ยังไม่พร้อมหรือไม่ได้อยู่ในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+      }
+
+      const member = await guild.members.fetch(actor.discordMe.id).catch(() => null);
+      if (!member) {
+        return sendJson(response, 404, { error: "ไม่พบสมาชิก Discord ในเซิร์ฟเวอร์ ON KING" }, allowedOrigin);
+      }
+
+      const roles = member.roles.cache
+        .filter(role => role.id !== guild.id)
+        .map(role => ({
+          id: role.id,
+          name: role.name,
+          color: role.hexColor,
+          position: role.position,
+          icon: typeof role.iconURL === "function" ? role.iconURL({ size: 64 }) : null
+        }));
+
+      const memberPayload = {
+        discord_user_id: member.user.id,
+        username: member.user.username,
+        global_name: member.user.globalName || null,
+        display_name: member.displayName || member.user.username,
+        nickname: member.nickname || null,
+        avatar_url: member.user.displayAvatarURL({ extension: "png", size: 256 }),
+        is_bot: member.user.bot,
+        is_in_guild: true,
+        role_ids: roles.map(role => role.id),
+        roles,
+        joined_at: member.joinedAt ? member.joinedAt.toISOString() : null
+      };
+
+      const syncHeaders = {
+        "Content-Type": "application/json",
+        "x-onking-sync-secret": syncSecret
+      };
+      if (SUPABASE_KEY) syncHeaders.apikey = SUPABASE_KEY;
+
+      const syncUrl = SUPABASE_URL + "/functions/v1/discord-member-sync";
+      const snapshotResponse = await fetch(syncUrl, {
+        method: "POST",
+        headers: syncHeaders,
+        body: JSON.stringify({ guild_id: guildId, members: [memberPayload] })
+      });
+      const snapshotResult = await snapshotResponse.json().catch(() => ({}));
+      if (!snapshotResponse.ok || snapshotResult.ok !== true) {
+        console.error("Discord member snapshot sync failed:", snapshotResponse.status, snapshotResult.error || "");
+        return sendJson(response, 502, { error: "ซิงก์ข้อมูลสมาชิก Discord ลงฐานข้อมูลไม่สำเร็จ กรุณาลองใหม่" }, allowedOrigin);
+      }
+
+      const linkResponse = await fetch(syncUrl, {
+        method: "POST",
+        headers: syncHeaders,
+        body: JSON.stringify({
+          action: "link_discord_account",
+          guild_id: guildId,
+          discord_user_id: actor.discordMe.id,
+          user_id: actor.user.id
+        })
+      });
+      const linkResult = await linkResponse.json().catch(() => ({}));
+      if (!linkResponse.ok || linkResult.ok !== true) {
+        console.error("Discord account link sync failed:", linkResponse.status, linkResult.error || "");
+        return sendJson(response, linkResponse.status === 404 ? 404 : 502, {
+          error: linkResult.error || "บันทึกการเชื่อมบัญชี Discord ไม่สำเร็จ"
+        }, allowedOrigin);
+      }
+
+      return sendJson(response, 200, {
+        ok: true,
+        linked: true,
+        guildId,
+        discordUserId: actor.discordMe.id,
+        message: "เชื่อมบัญชี Discord และซิงก์รายชื่อสมาชิกเรียบร้อยแล้ว"
+      }, allowedOrigin);
+    } catch (error) {
+      return sendJson(response, Number(error.status) || 500, {
+        error: error.message || "เชื่อมบัญชี Discord ไม่สำเร็จ"
+      }, allowedOrigin);
+    }
+  }
+
   try {
     const actor = await getAuthenticatedAdmin(request);
 
