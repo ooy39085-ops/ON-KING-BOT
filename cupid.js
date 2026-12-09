@@ -250,7 +250,7 @@ function init(client) { clientRef = client; }
 function getGuildSettings(guildId) { return { ...(data.settings[String(guildId)] || {}) }; }
 function setGuildSettings(guildId, settings) {
   const id = String(guildId || "");
-  if (!/^\\d{15,25}$/.test(id)) throw new Error("Invalid Discord guild ID");
+  if (!/^\d{15,25}$/.test(id)) throw new Error("Invalid Discord guild ID");
   data.settings[id] = { ...(data.settings[id] || {}), ...(settings || {}) };
   save();
   return getGuildSettings(id);
