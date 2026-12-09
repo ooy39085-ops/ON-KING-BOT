@@ -428,7 +428,7 @@ async function handleRequest(request, response, client) {
       const all = readDashboardSettings(); const reportChannelId = all.arthurSecurity?.[guild.id]?.reportChannelId || "";
       const reportChannel = reportChannelId ? guild.channels.cache.get(reportChannelId) : null;
       const findings = checks.filter(x => !x.ok).map(x => ({ severity: "warning", title: x.title, detail: x.detail + " ยังไม่พร้อม", recommendation: "เปิดสิทธิ์นี้ให้ ON KING BOT ใน Discord Server Settings" }));
-      if (!reportChannel) findings.push({ severity: "warning", title: "ยังไม่ได้ตั้งห้องรายงาน", detail: "Arthur ยังไม่มีห้องสำหรับส่งรายงานความปลอดภัย", recommendation: "เลือกห้องรายงานส่วนตัวในหน้านี้" }));
+      if (!reportChannel) findings.push({ severity: "warning", title: "ยังไม่ได้ตั้งห้องรายงาน", detail: "Arthur ยังไม่มีห้องสำหรับส่งรายงานความปลอดภัย", recommendation: "เลือกห้องรายงานส่วนตัวในหน้านี้" });
       return sendJson(response, 200, { ok: true, report: { checks, findings, recommendations: findings.map(x => x.recommendation), reportChannel: Boolean(reportChannel), checkedAt: new Date().toISOString(), scope: "ตรวจสอบสิทธิ์พื้นฐานของบอท ไม่ใช่การสแกนช่องโหว่ทั้งเซิร์ฟเวอร์" } }, allowedOrigin);
     }
 
