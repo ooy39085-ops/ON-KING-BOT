@@ -46,6 +46,8 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
 const arthurAI = createArthurAI();
+client.arthurAI = arthurAI;
+client.cupid = cupid;
 
 function saveSweetSettings() {
   const tempPath = `${CONFIG_PATH}.tmp`;
