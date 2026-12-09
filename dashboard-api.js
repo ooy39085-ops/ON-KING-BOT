@@ -191,7 +191,20 @@ function getGuild(client, guildId) {
 }
 
 const DASHBOARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-dashboard-settings.json");
-function isSnowflake(value) { return /^\\d{15,25}$/.test(String(value || "")); }
+function readDashboardSettings() {
+  try {
+    const value = JSON.parse(fs.readFileSync(DASHBOARD_SETTINGS_FILE, "utf8"));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return {};
+  }
+}
+function writeDashboardSettings(value) {
+  const temp = DASHBOARD_SETTINGS_FILE + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2), "utf8");
+  fs.renameSync(temp, DASHBOARD_SETTINGS_FILE);
+}
 
 async function handleRequest(request, response, client) {
   const requestUrl = new URL(request.url, "http://localhost");
