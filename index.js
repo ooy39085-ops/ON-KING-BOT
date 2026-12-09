@@ -1026,8 +1026,70 @@ client.on(Events.ChannelDelete, (channel) => {
   }
 });
 
+
+const DASHBOARD_SETTINGS_PATH = path.join(process.cwd(), "on-king-dashboard-settings.json");
+const securityMessageWindows = new Map();
+function readDashboardSettingsSafe() {
+  try { const data = JSON.parse(fs.readFileSync(DASHBOARD_SETTINGS_PATH, "utf8")); return data && typeof data === "object" ? data : {}; }
+  catch (error) { if (error.code !== "ENOENT") console.error("อ่าน Dashboard settings ไม่สำเร็จ:", error.message); return {}; }
+}
+async function sendConfiguredLog(guild, channelId, content) {
+  if (!channelId) return;
+  const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (channel?.isTextBased() && typeof channel.send === "function") await channel.send({ content: String(content).slice(0, 1900), allowedMentions: { parse: [] } }).catch(error => console.warn("ส่ง Admin Log ไม่สำเร็จ:", error.message));
+}
+async function handleOnKingSecurity(message) {
+  if (!message.guild || message.author.bot || !message.member) return;
+  const config = readDashboardSettingsSafe().security?.[message.guild.id];
+  if (!config?.enabled || config.exemptChannelIds?.includes(message.channelId)) return;
+  const member = message.member;
+  if (member.permissions.has("Administrator") || member.permissions.has("ManageGuild")) return;
+  const content = String(message.content || "");
+  const links = content.match(/https?:\\/\\/[^\\s<>]+|discord\\.gg\\/[^\\s<>]+/gi) || [];
+  const lower = content.toLowerCase();
+  const shortDomains = ["bit.ly","tinyurl.com","t.co","rb.gy","is.gd","cutt.ly","shorturl.at"];
+  const suspicious = ["grabify","iplogger","2no.co","yip.su","ps3cfw.com"];
+  const blockedDomain = (config.blockedDomains || []).some(domain => lower.includes(domain.toLowerCase()));
+  const invite = /discord\\.(gg|com\\/invite)\\//i.test(content);
+  const shortLink = shortDomains.some(domain => lower.includes(domain));
+  const suspiciousLink = suspicious.some(domain => lower.includes(domain));
+  const linkViolation = config.antiLink && links.length && (config.blockAllLinks || blockedDomain || (config.blockDiscordInvites && invite) || (config.blockShortLinks && shortLink) || (config.blockSuspiciousLinks && suspiciousLink));
+  const now = Date.now();
+  const key = message.guild.id + ":" + message.author.id;
+  const history = (securityMessageWindows.get(key) || []).filter(time => now - time < Math.max(2, Number(config.windowSeconds) || 5) * 1000);
+  history.push(now); securityMessageWindows.set(key, history);
+  const duplicateCount = history.length;
+  const spamViolation = config.antiSpam && (duplicateCount > Math.max(2, Number(config.maxMessages) || 5) || (content && history.length >= Math.max(2, Number(config.maxDuplicate) || 3) && history.length >= 3));
+  if (!linkViolation && !spamViolation) return;
+  const me = await message.guild.members.fetchMe().catch(() => null);
+  if (me?.permissionsIn(message.channel).has("ManageMessages")) await message.delete().catch(() => {});
+  if (config.dmNotice) await message.author.send("ข้อความของคุณถูก ON KING SECURITY ตรวจพบและลบในเซิร์ฟเวอร์ " + message.guild.name + " กรุณาหลีกเลี่ยงลิงก์ที่ไม่อนุญาตหรือการส่งข้อความถี่เกินไป").catch(() => {});
+  await sendConfiguredLog(message.guild, config.alertChannelId, "🛡️ ON KING SECURITY\nตรวจพบ: " + (linkViolation ? "ลิงก์ที่ไม่อนุญาต" : "พฤติกรรมสแปม") + "\nสมาชิก: " + message.author.tag + " (" + message.author.id + ")\nห้อง: #" + message.channel.name + "\nข้อความ: " + content.slice(0, 700));
+}
+client.on(Events.MessageDelete, async message => {
+  if (!message.guild || !message.author || message.author.bot) return;
+  const config = readDashboardSettingsSafe().adminLogs?.[message.guild.id];
+  if (config?.enabled && config.messageChannelId) await sendConfiguredLog(message.guild, config.messageChannelId, "🗑️ ลบข้อความ\nสมาชิก: " + message.author.tag + "\nห้อง: #" + (message.channel?.name || "unknown") + "\nข้อความ: " + String(message.content || "(ไม่มีเนื้อหาใน cache)").slice(0, 900));
+});
+client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
+  if (!newMessage.guild || !newMessage.author || newMessage.author.bot || oldMessage.content === newMessage.content) return;
+  const config = readDashboardSettingsSafe().adminLogs?.[newMessage.guild.id];
+  if (config?.enabled && config.messageChannelId) await sendConfiguredLog(newMessage.guild, config.messageChannelId, "✏️ แก้ไขข้อความ\nสมาชิก: " + newMessage.author.tag + "\nห้อง: #" + (newMessage.channel?.name || "unknown") + "\nก่อน: " + String(oldMessage.content || "").slice(0, 450) + "\nหลัง: " + String(newMessage.content || "").slice(0, 450));
+});
+client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+  const guild = newState.guild || oldState.guild;
+  if (!guild || oldState.channelId === newState.channelId) return;
+  const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
+  if (!config?.enabled || !config.voiceChannelId) return;
+  const member = newState.member || oldState.member;
+  if (!member || member.user.bot) return;
+  const action = !oldState.channelId ? "เข้าร่วมห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง";
+  await sendConfiguredLog(guild, config.voiceChannelId, "🔊 " + action + "\nสมาชิก: " + member.user.tag + "\nจาก: " + (oldState.channel?.name || "—") + "\nไป: " + (newState.channel?.name || "—"));
+});
+
 client.on(Events.MessageCreate, async (message) => {
   try {
+    await handleOnKingSecurity(message).catch(error => console.error("ON KING SECURITY error:", error.message));
     await arthurAI.handleMessage(message);
   } catch (error) {
     console.error("ARTHUR message handler error:", error);
