@@ -1046,7 +1046,7 @@ async function handleOnKingSecurity(message) {
   const member = message.member;
   if (member.permissions.has("Administrator") || member.permissions.has("ManageGuild")) return;
   const content = String(message.content || "");
-  const links = content.match(/https?:\/\/[^\s<>]+|discord\.gg\/[^\s<>]+/gi) || [];
+  const links = content.match(/https?[:][/][/][^\s<>]+|discord[.]gg[/][^\s<>]+/gi) || [];
   const lower = content.toLowerCase();
   const shortDomains = ["bit.ly","tinyurl.com","t.co","rb.gy","is.gd","cutt.ly","shorturl.at"];
   const suspicious = ["grabify","iplogger","2no.co","yip.su","ps3cfw.com"];
