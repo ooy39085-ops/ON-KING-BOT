@@ -1046,12 +1046,12 @@ async function handleOnKingSecurity(message) {
   const member = message.member;
   if (member.permissions.has("Administrator") || member.permissions.has("ManageGuild")) return;
   const content = String(message.content || "");
-  const links = content.match(/https?:\\/\\/[^\\s<>]+|discord\\.gg\\/[^\\s<>]+/gi) || [];
+  const links = content.match(/https?:\/\/[^\s<>]+|discord\.gg\/[^\s<>]+/gi) || [];
   const lower = content.toLowerCase();
   const shortDomains = ["bit.ly","tinyurl.com","t.co","rb.gy","is.gd","cutt.ly","shorturl.at"];
   const suspicious = ["grabify","iplogger","2no.co","yip.su","ps3cfw.com"];
   const blockedDomain = (config.blockedDomains || []).some(domain => lower.includes(domain.toLowerCase()));
-  const invite = /discord\\.(gg|com\\/invite)\\//i.test(content);
+  const invite = /discord\.(gg|com\/invite)\//i.test(content);
   const shortLink = shortDomains.some(domain => lower.includes(domain));
   const suspiciousLink = suspicious.some(domain => lower.includes(domain));
   const linkViolation = config.antiLink && links.length && (config.blockAllLinks || blockedDomain || (config.blockDiscordInvites && invite) || (config.blockShortLinks && shortLink) || (config.blockSuspiciousLinks && suspiciousLink));
@@ -1063,7 +1063,7 @@ async function handleOnKingSecurity(message) {
   const duplicates = (securityRecentContents.get(duplicateKey) || []).filter(time => now - time < Math.max(2, Number(config.windowSeconds) || 5) * 1000);
   duplicates.push(now); securityRecentContents.set(duplicateKey, duplicates);
   const mentionCount = message.mentions.users.size + message.mentions.roles.size + (message.mentions.everyone ? 1 : 0);
-  const emojiCount = (content.match(/<a?:[a-zA-Z0-9_]+:\\d+>/g) || []).length + (content.match(/[\\p{Extended_Pictographic}]/gu) || []).length;
+  const emojiCount = (content.match(/<a?:[a-zA-Z0-9_]+:\d+>/g) || []).length + (content.match(/[\p{Extended_Pictographic}]/gu) || []).length;
   const spamViolation = config.antiSpam && (
     history.length > Math.max(2, Number(config.maxMessages) || 5) ||
     (content && duplicates.length >= Math.max(2, Number(config.maxDuplicate) || 3)) ||
