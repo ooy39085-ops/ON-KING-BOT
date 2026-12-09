@@ -470,7 +470,8 @@ async function handleRequest(request, response, client) {
         if (!channel?.permissionsFor(me)?.has(["ViewChannel", "SendMessages", "EmbedLinks"])) return sendJson(response, 403, { error: "บอทยังไม่มีสิทธิ์ View Channel, Send Messages และ Embed Links ในทุกห้อง" }, allowedOrigin);
       }
       const config = client.cupid.setGuildSettings(guild.id, channels);
-      return sendJson(response, 200, { ok: true, config, message: "บันทึกการตั้งค่า CUPID แล้ว" }, allowedOrigin);
+      await client.cupid.publishPanels(guild.id);
+      return sendJson(response, 200, { ok: true, config: client.cupid.getGuildSettings(guild.id), message: "บันทึกการตั้งค่า CUPID และเผยแพร่แผงปุ่มในห้องคำขอแล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/arthur-ai/config") {

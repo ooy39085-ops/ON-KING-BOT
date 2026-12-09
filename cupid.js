@@ -148,12 +148,30 @@ function schedule(r) {
   timers.set(r.id, setInterval(tick, INTERVAL));
   if (r.expiresAt <= Date.now()) tick();
 }
-async function panel(ch, type) {
+async function panel(ch, type, existingMessageId) {
   const marriage = type === "marriage";
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(marriage ? "cupid_start_marriage" : "cupid_start_divorce").setLabel(marriage ? "ขอแต่งงาน" : "ขอหย่าร้าง").setStyle(marriage ? ButtonStyle.Success : ButtonStyle.Secondary));
   const e = new EmbedBuilder().setColor(0xD4AF37).setTitle(marriage ? "👑 ON KING CUPID • ขอแต่งงาน" : "🖤 ON KING CUPID • ขอหย่าร้าง")
     .setDescription(marriage ? "กดปุ่มเพื่อเลือกสมาชิกที่ต้องการขอแต่งงาน อีกฝ่ายต้องยืนยันก่อนจึงจะประกาศการ์ดคู่รัก" : "กดปุ่มเพื่อส่งคำขอหย่าร้างให้คู่สมรส การหย่าร้างจะมีผลเมื่ออีกฝ่ายยืนยันเท่านั้น");
-  await ch.send({ embeds: [e], components: [row] });
+  const payload = { embeds: [e], components: [row] };
+  const existing = existingMessageId ? await ch.messages.fetch(existingMessageId).catch(() => null) : null;
+  if (existing) { await existing.edit(payload); return existing; }
+  return ch.send(payload);
+}
+async function publishPanels(guildId) {
+  const id = String(guildId || "");
+  const guild = clientRef?.guilds.cache.get(id);
+  const settings = data.settings[id];
+  if (!guild || !settings?.marriageRequestChannelId || !settings?.divorceRequestChannelId) throw new Error("กรุณาบันทึกห้อง CUPID ทั้ง 4 ห้องก่อนเผยแพร่แผงปุ่ม");
+  const marriageChannel = await guild.channels.fetch(settings.marriageRequestChannelId).catch(() => null);
+  const divorceChannel = await guild.channels.fetch(settings.divorceRequestChannelId).catch(() => null);
+  if (!marriageChannel?.isTextBased() || !divorceChannel?.isTextBased()) throw new Error("ไม่พบห้องคำขอแต่งงานหรือคำขอหย่าร้าง");
+  const marriagePanel = await panel(marriageChannel, "marriage", settings.marriagePanelMessageId);
+  const divorcePanel = await panel(divorceChannel, "divorce", settings.divorcePanelMessageId);
+  settings.marriagePanelMessageId = marriagePanel.id;
+  settings.divorcePanelMessageId = divorcePanel.id;
+  save();
+  return { marriagePanelMessageId: marriagePanel.id, divorcePanelMessageId: divorcePanel.id };
 }
 async function makeRequest(interaction, type, targetId) {
   const gid = interaction.guildId, from = interaction.user.id;
@@ -218,7 +236,7 @@ async function handle(i) {
     const me = await i.guild.members.fetchMe(), needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
     if (Object.values(c).some(ch => !ch.permissionsFor(me)?.has(needed))) { await i.reply({ content: "บอทต้องมีสิทธิ์ View Channel, Send Messages และ Embed Links ในทุกห้องครับ", ephemeral: true }); return true; }
     data.settings[i.guildId] = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.id])); save();
-    await panel(i.options.getChannel("marriage_request", true), "marriage"); await panel(i.options.getChannel("divorce_request", true), "divorce");
+    await publishPanels(i.guildId);
     await i.reply({ content: "ตั้งค่า ON KING CUPID และส่งแผงปุ่มทั้งสองห้องเรียบร้อยแล้วครับ", ephemeral: true }); return true;
   }
   if (i.isButton()) {
@@ -255,4 +273,4 @@ function setGuildSettings(guildId, settings) {
   save();
   return getGuildSettings(id);
 }
-module.exports = { commands, handle, restore, init, getGuildSettings, setGuildSettings };
+module.exports = { commands, handle, restore, init, getGuildSettings, setGuildSettings, publishPanels };
