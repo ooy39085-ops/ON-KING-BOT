@@ -69,7 +69,7 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   let base;
   try {
     const selectedUrl = customBackgroundUrl || templateUrl;
-    const storageBase = String(process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\\/$/, "");
+    const storageBase = String(process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
     if (customBackgroundUrl && !customBackgroundUrl.startsWith(storageBase + "/storage/v1/object/public/Site-Assets/cupid-cards/")) throw new Error("URL ภาพพื้นหลัง CUPID ไม่ได้รับอนุญาต");
     const response = await fetch(selectedUrl);
     if (!response.ok) throw new Error("HTTP " + response.status);
