@@ -168,6 +168,25 @@ function sanitizeCardSettings(input) {
   for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("Title") ? 48 : 100);
   const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
+  for (const key of ["coupleBackgroundImageUrl","divorceBackgroundImageUrl"]) {
+    if (input[key] === undefined) continue;
+    const value = String(input[key] || "").trim();
+    if (!value) { out[key] = ""; continue; }
+    try {
+      const parsed = new URL(value);
+      const expectedPrefix = SUPABASE_URL + "/storage/v1/object/public/Site-Assets/cupid-cards/";
+      if (parsed.protocol === "https:" && value.startsWith(expectedPrefix) && !parsed.search && !parsed.hash) out[key] = value;
+    } catch {}
+  }
+  const numericRanges = {
+    avatarLeftX: [50, 420], avatarRightX: [900, 1236], avatarTop: [40, 200], avatarSize: [120, 300],
+    titleY: [90, 220], messageY: [300, 410], dateY: [370, 460], nameY: [330, 450], footerY: [440, 505]
+  };
+  for (const [key, [min, max]] of Object.entries(numericRanges)) {
+    if (input[key] === undefined || input[key] === "") continue;
+    const value = Number(input[key]);
+    if (Number.isFinite(value) && value >= min && value <= max) out[key] = Math.round(value);
+  }
   return out;
 }
 function saveAllCardSettings(settings) {

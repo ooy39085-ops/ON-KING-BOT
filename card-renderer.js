@@ -64,12 +64,19 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const date = new Date(ended ? relationship.endedAt : relationship.createdAt);
   const dateText = date.toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long", timeStyle: "short" });
   const baseUrl = String(process.env.ONKING_CUPID_CARD_TEMPLATE_BASE_URL || "https://onking1510u.netlify.app/assets/cupid").replace(/\/$/, "");
+  const customBackgroundUrl = String(ended ? cfg.divorceBackgroundImageUrl || "" : cfg.coupleBackgroundImageUrl || "");
   const templateUrl = baseUrl + (ended ? "/on-king-divorce-card.png" : "/on-king-couple-card.png");
   let base;
   try {
-    const response = await fetch(templateUrl);
+    const selectedUrl = customBackgroundUrl || templateUrl;
+    if (customBackgroundUrl && !customBackgroundUrl.startsWith("https://alfaddeavpefqobspvxt.supabase.co/storage/v1/object/public/Site-Assets/cupid-cards/")) throw new Error("URL ภาพพื้นหลัง CUPID ไม่ได้รับอนุญาต");
+    const response = await fetch(selectedUrl);
     if (!response.ok) throw new Error("HTTP " + response.status);
-    base = Buffer.from(await response.arrayBuffer());
+    const declaredLength = Number(response.headers.get("content-length") || 0);
+    if (declaredLength > 5 * 1024 * 1024) throw new Error("ไฟล์ภาพพื้นหลังมีขนาดเกิน 5 MB");
+    const raw = Buffer.from(await response.arrayBuffer());
+    if (raw.length > 5 * 1024 * 1024) throw new Error("ไฟล์ภาพพื้นหลังมีขนาดเกิน 5 MB");
+    base = await sharp(raw).resize(1536, 512, { fit: "cover" }).png().toBuffer();
   } catch (error) {
     console.warn("ไม่สามารถโหลดภาพต้นแบบ CUPID ได้ ใช้พื้นหลังสำรอง:", error.message);
     base = await sharp(makeSvg(a?.username || "สมาชิก 1", b?.username || "สมาชิก 2", dateText, ended, cfg)).png().toBuffer();
@@ -80,25 +87,37 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const title = esc(ended ? (cfg.divorceTitle || "Divorce") : (cfg.coupleTitle || "Couple"));
   const message = esc(ended ? (cfg.divorceMessage || "สิ้นสุดความสัมพันธ์") : (cfg.coupleMessage || "เริ่มคบกันเมื่อ"));
   const footer = esc(ended ? (cfg.divorceFooter || "ขอบคุณทุกช่วงเวลาที่เคยมีร่วมกัน") : (cfg.coupleFooter || "ขอให้รักนี้อยู่เคียงข้างกันตลอดไป"));
+  const pos = (key, fallback, min, max) => {
+    const value = Number(cfg[key]);
+    return Number.isFinite(value) && value >= min && value <= max ? Math.round(value) : fallback;
+  };
+  const avatarLeftX = pos("avatarLeftX", 200, 50, 420);
+  const avatarRightX = pos("avatarRightX", 1092, 900, 1236);
+  const avatarTop = pos("avatarTop", 98, 40, 200);
+  const avatarSize = pos("avatarSize", 244, 120, 300);
+  const titleY = pos("titleY", 177, 90, 220);
+  const messageY = pos("messageY", 374, 300, 410);
+  const dateY = pos("dateY", 418, 370, 460);
+  const nameY = pos("nameY", 402, 330, 450);
+  const footerY = pos("footerY", 483, 440, 505);
   const tint = Buffer.from(`<svg width="1536" height="512" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${bg1}" stop-opacity=".25"/><stop offset="1" stop-color="${bg2}" stop-opacity=".30"/></linearGradient></defs><rect width="1536" height="512" fill="url(#t)"/></svg>`);
   const overlay = Buffer.from(`<svg width="1536" height="512" xmlns="http://www.w3.org/2000/svg">
     <defs><filter id="shadow"><feGaussianBlur stdDeviation="3"/></filter></defs>
     <rect x="600" y="112" width="336" height="88" rx="24" fill="#10070d" fill-opacity=".35"/>
-    <text x="768" y="177" text-anchor="middle" font-family="Georgia,serif" font-size="54" font-style="italic" font-weight="bold" fill="${accent}" stroke="#210b16" stroke-width="1">${title}</text>
+    <text x="768" y="${titleY}" text-anchor="middle" font-family="Georgia,serif" font-size="54" font-style="italic" font-weight="bold" fill="${accent}" stroke="#210b16" stroke-width="1">${title}</text>
     <rect x="586" y="344" width="364" height="43" rx="12" fill="#08060a" fill-opacity=".88" stroke="${accent}" stroke-width="2"/>
-    <text x="768" y="374" text-anchor="middle" font-family="sans-serif" font-size="23" font-weight="bold" fill="#fff1d1">${message}</text>
+    <text x="768" y="${messageY}" text-anchor="middle" font-family="sans-serif" font-size="23" font-weight="bold" fill="#fff1d1">${message}</text>
     <rect x="574" y="392" width="388" height="39" rx="10" fill="#08060a" fill-opacity=".90" stroke="${accent}" stroke-width="1.5"/>
-    <text x="768" y="418" text-anchor="middle" font-family="sans-serif" font-size="19" font-weight="bold" fill="#fff">${esc(dateText)}</text>
-    <text x="322" y="402" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(a?.globalName || a?.username || "สมาชิก 1")}</text>
-    <text x="1214" y="402" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(b?.globalName || b?.username || "สมาชิก 2")}</text>
+    <text x="768" y="${dateY}" text-anchor="middle" font-family="sans-serif" font-size="19" font-weight="bold" fill="#fff">${esc(dateText)}</text>
+    <text x="322" y="${nameY}" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(a?.globalName || a?.username || "สมาชิก 1")}</text>
+    <text x="1214" y="${nameY}" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(b?.globalName || b?.username || "สมาชิก 2")}</text>
     <rect x="470" y="454" width="596" height="42" rx="12" fill="#08060a" fill-opacity=".78"/>
-    <text x="768" y="483" text-anchor="middle" font-family="sans-serif" font-size="23" font-weight="bold" fill="${accent}">${footer}</text>
+    <text x="768" y="${footerY}" text-anchor="middle" font-family="sans-serif" font-size="23" font-weight="bold" fill="${accent}">${footer}</text>
   </svg>`);
   const layers = [{ input: base }, { input: tint, blend: "soft-light" }, { input: overlay }];
-  const avatarSize = 244;
   const left = await avatarBuffer(a), right = await avatarBuffer(b);
-  if (left) layers.push({ input: await circleAvatar(left, avatarSize), left: 200, top: 98 });
-  if (right) layers.push({ input: await circleAvatar(right, avatarSize), left: 1092, top: 98 });
+  if (left) layers.push({ input: await circleAvatar(left, avatarSize), left: avatarLeftX, top: avatarTop });
+  if (right) layers.push({ input: await circleAvatar(right, avatarSize), left: avatarRightX, top: avatarTop });
   return sharp({ create: { width: 1536, height: 512, channels: 4, background: "#08080a" } }).composite(layers).png().toBuffer();
 }
 module.exports = { renderRelationshipCard, readSettings };
