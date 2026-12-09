@@ -1,6 +1,7 @@
 "use strict";
 
 const http = require("node:http");
+const { GatewayIntentBits } = require("discord.js");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -15,6 +16,8 @@ const ALLOWED_ORIGINS = [...new Set([
   ...(process.env.DASHBOARD_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)
 ])];
 const mutationWindows = new Map();
+const presenceCache = new Map();
+const PRESENCE_CACHE_TTL_MS = 15_000;
 
 function sendJson(response, status, payload, origin) {
   response.writeHead(status, {
@@ -268,6 +271,59 @@ async function handleRequest(request, response, client) {
         .map(channel => ({ id: channel.id, name: channel.name, type: channel.type, parentId: channel.parentId || null }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return sendJson(response, 200, { ok: true, channels }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/guild-presences") {
+      const guildId = requestUrl.searchParams.get("guildId");
+      const guild = getGuild(client, guildId);
+
+      if (!client.isReady() || !client.user) {
+        return sendJson(response, 503, { error: "บอทยังเชื่อมต่อ Discord ไม่สำเร็จ" }, allowedOrigin);
+      }
+      if (!client.options.intents.has(GatewayIntentBits.GuildPresences)) {
+        return sendJson(response, 200, {
+          available: false,
+          message: "บอทยังไม่ได้เปิด GuildPresences ในโค้ด หรือยังไม่ได้ Restart บอท"
+        }, allowedOrigin);
+      }
+
+      try {
+        const cached = presenceCache.get(guild.id);
+        let members;
+        let updatedAt;
+        if (cached && Date.now() - cached.cachedAt < PRESENCE_CACHE_TTL_MS) {
+          members = cached.members;
+          updatedAt = cached.updatedAt;
+        } else {
+          members = await guild.members.fetch({ withPresences: true });
+          updatedAt = new Date().toISOString();
+          presenceCache.set(guild.id, { members, updatedAt, cachedAt: Date.now() });
+        }
+
+        const counts = { online: 0, idle: 0, dnd: 0, offline: 0 };
+        for (const member of members.values()) {
+          const status = member.presence?.status || "offline";
+          if (status === "online") counts.online += 1;
+          else if (status === "idle") counts.idle += 1;
+          else if (status === "dnd") counts.dnd += 1;
+          else counts.offline += 1;
+        }
+
+        return sendJson(response, 200, {
+          available: true,
+          guildId: guild.id,
+          total: members.size,
+          onlineNow: counts.online + counts.idle + counts.dnd,
+          counts,
+          updatedAt
+        }, allowedOrigin);
+      } catch (error) {
+        console.error("ON KING guild presence fetch failed:", error.message);
+        return sendJson(response, 200, {
+          available: false,
+          message: "ดึงสถานะสมาชิกจาก Discord ไม่สำเร็จ: " + (error.message || "Unknown error")
+        }, allowedOrigin);
+      }
     }
 
     if (request.method === "POST" && requestUrl.pathname === "/api/presence") {
