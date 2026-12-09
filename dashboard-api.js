@@ -264,7 +264,7 @@ async function handleRequest(request, response, client) {
       enforceMutationLimit(request, actor.user.id);
       const body = await readJson(request);
       const guildId = String(body.guildId || "");
-      if (!/^\\d{15,22}$/.test(guildId)) {
+      if (!/^\d{15,22}$/.test(guildId)) {
         return sendJson(response, 400, { error: "กรุณาระบุ Discord Server ID ให้ถูกต้อง" }, allowedOrigin);
       }
 
