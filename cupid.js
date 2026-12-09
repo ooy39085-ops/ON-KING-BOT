@@ -247,4 +247,12 @@ async function restore(client) {
   for (const r of [...data.pending]) { if (r.expiresAt <= Date.now()) await complete(r, "expired"); else schedule(r); }
 }
 function init(client) { clientRef = client; }
-module.exports = { commands, handle, restore, init };
+function getGuildSettings(guildId) { return { ...(data.settings[String(guildId)] || {}) }; }
+function setGuildSettings(guildId, settings) {
+  const id = String(guildId || "");
+  if (!/^\\d{15,25}$/.test(id)) throw new Error("Invalid Discord guild ID");
+  data.settings[id] = { ...(data.settings[id] || {}), ...(settings || {}) };
+  save();
+  return getGuildSettings(id);
+}
+module.exports = { commands, handle, restore, init, getGuildSettings, setGuildSettings };
