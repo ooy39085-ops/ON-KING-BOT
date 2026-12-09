@@ -54,6 +54,12 @@ function saveSweetSettings() {
   fs.writeFileSync(tempPath, JSON.stringify(sweetSettings, null, 2), "utf8");
   fs.renameSync(tempPath, CONFIG_PATH);
 }
+client.getSweetMatchSettings = guildId => ({ ...(sweetSettings[String(guildId)] || {}) });
+client.setSweetMatchSettings = (guildId, settings) => {
+  sweetSettings[String(guildId)] = { ...(sweetSettings[String(guildId)] || {}), ...(settings || {}) };
+  saveSweetSettings();
+  return client.getSweetMatchSettings(guildId);
+};
 
 const SWEET_ZONE_CHANNEL_LIMIT = 50;
 
