@@ -126,7 +126,7 @@ async function getAuthenticatedAdmin(request) {
     error.status = 403;
     throw error;
   }
-  return { user, role };
+  return { user, role, accessToken: token };
 }
 
 async function getDiscordLinkedUser(request) {
@@ -356,6 +356,128 @@ async function handleRequest(request, response, client) {
       client.arthurAI.setChannel(channel.id);
       const status = client.arthurAI.getStatus();
       return sendJson(response, 200, { ok: true, message: "บันทึกห้อง Arthur AI แล้ว", config: { channelId: channel.id, channelConfigured: true, apiKeyConfigured: Boolean(status.apiKeyConfigured), dailyUsage: 0 } }, allowedOrigin);
+    }
+
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/admin-logs/config") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      const all = readDashboardSettings();
+      return sendJson(response, 200, { ok: true, config: all.adminLogs?.[guild.id] || { enabled: true, voiceChannelId: "", messageChannelId: "" }, auditLogAccess: Boolean(guild.members.me?.permissions.has("ViewAuditLog")) }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/admin-logs/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request); const guild = getGuild(client, body.guildId);
+      const voiceId = String(body.voiceChannelId || ""), messageId = String(body.messageChannelId || "");
+      for (const id of [voiceId, messageId].filter(Boolean)) {
+        const ch = await guild.channels.fetch(id).catch(() => null);
+        if (!ch || ch.guildId !== guild.id || !ch.isTextBased() || typeof ch.send !== "function") return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความสำหรับ Log ให้ถูกต้อง" }, allowedOrigin);
+      }
+      const all = readDashboardSettings(); all.adminLogs ||= {};
+      all.adminLogs[guild.id] = { enabled: body.enabled !== false, voiceChannelId: voiceId, messageChannelId: messageId, updatedAt: new Date().toISOString() };
+      writeDashboardSettings(all);
+      return sendJson(response, 200, { ok: true, config: all.adminLogs[guild.id], auditLogAccess: Boolean(guild.members.me?.permissions.has("ViewAuditLog")), message: "บันทึกการตั้งค่า Admin Logs แล้ว" }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/security/config") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      const all = readDashboardSettings();
+      const defaults = { enabled: false, antiSpam: true, antiLink: true, blockDiscordInvites: true, blockShortLinks: true, blockSuspiciousLinks: true, blockAllLinks: false, dmNotice: true, alertChannelId: "", exemptChannelIds: [], blockedDomains: [], maxMessages: 5, windowSeconds: 5, maxDuplicate: 3, maxMentions: 5, maxEmoji: 10 };
+      return sendJson(response, 200, { ok: true, config: { ...defaults, ...(all.security?.[guild.id] || {}) } }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/security/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request); const guild = getGuild(client, body.guildId);
+      const alertId = String(body.alertChannelId || "");
+      const alert = alertId ? await guild.channels.fetch(alertId).catch(() => null) : null;
+      if (alertId && (!alert || !alert.isTextBased() || typeof alert.send !== "function")) return sendJson(response, 400, { error: "ไม่พบห้องแจ้งเตือนที่เลือก" }, allowedOrigin);
+      const channelIds = Array.isArray(body.exemptChannelIds) ? body.exemptChannelIds.map(String).filter(id => /^\d{15,25}$/.test(id)).slice(0, 100) : [];
+      const blockedDomains = Array.isArray(body.blockedDomains) ? body.blockedDomains.map(x => String(x).toLowerCase().trim()).filter(x => /^[a-z0-9.-]{1,253}$/.test(x)).slice(0, 100) : [];
+      const config = { enabled: body.enabled === true, antiSpam: body.antiSpam !== false, antiLink: body.antiLink !== false, blockDiscordInvites: body.blockDiscordInvites !== false, blockShortLinks: body.blockShortLinks !== false, blockSuspiciousLinks: body.blockSuspiciousLinks !== false, blockAllLinks: body.blockAllLinks === true, dmNotice: body.dmNotice !== false, alertChannelId: alertId, exemptChannelIds: channelIds, blockedDomains, maxMessages: Math.max(2, Math.min(30, Number(body.maxMessages) || 5)), windowSeconds: Math.max(2, Math.min(60, Number(body.windowSeconds) || 5)), maxDuplicate: Math.max(2, Math.min(15, Number(body.maxDuplicate) || 3)), maxMentions: Math.max(1, Math.min(20, Number(body.maxMentions) || 5)), maxEmoji: Math.max(1, Math.min(50, Number(body.maxEmoji) || 10)), updatedAt: new Date().toISOString() };
+      const all = readDashboardSettings(); all.security ||= {}; all.security[guild.id] = config; writeDashboardSettings(all);
+      const me = await guild.members.fetchMe();
+      const missingManageMessages = [...guild.channels.cache.values()].filter(ch => ch.isTextBased() && ch.permissionsFor(me)?.has("ViewChannel") && !ch.permissionsFor(me)?.has("ManageMessages")).map(ch => ch.name).slice(0, 30);
+      return sendJson(response, 200, { ok: true, config, missingManageMessages, message: "บันทึกการตั้งค่า ON KING SECURITY แล้ว" }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/arthur-security/config") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId")); const all = readDashboardSettings();
+      return sendJson(response, 200, { ok: true, config: all.arthurSecurity?.[guild.id] || { reportChannelId: "" } }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/arthur-security/config") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request); const guild = getGuild(client, body.guildId);
+      const id = String(body.reportChannelId || "");
+      const ch = id ? await guild.channels.fetch(id).catch(() => null) : null;
+      if (id && (!ch || !ch.isTextBased() || typeof ch.send !== "function")) return sendJson(response, 400, { error: "ไม่พบห้องรายงานที่เลือก" }, allowedOrigin);
+      const all = readDashboardSettings(); all.arthurSecurity ||= {}; all.arthurSecurity[guild.id] = { reportChannelId: id, updatedAt: new Date().toISOString() }; writeDashboardSettings(all);
+      return sendJson(response, 200, { ok: true, config: all.arthurSecurity[guild.id], message: "บันทึกห้องรายงาน Arthur Security แล้ว" }, allowedOrigin);
+    }
+    if (request.method === "GET" && requestUrl.pathname === "/api/arthur-security/report") {
+      const actorDiscord = await getDiscordLinkedUser(request);
+      const guildId = String(requestUrl.searchParams.get("guildId") || "");
+      const visibleGuild = actorDiscord.guilds.find(g => g.id === guildId);
+      if (!visibleGuild || (!visibleGuild.owner && (BigInt(visibleGuild.permissions || "0") & 0x28n) === 0n)) return sendJson(response, 403, { error: "ต้องเป็นเจ้าของเซิร์ฟเวอร์หรือมีสิทธิ์ Manage Server/Administrator" }, allowedOrigin);
+      const guild = getGuild(client, guildId); const me = await guild.members.fetchMe();
+      const checks = [
+        { key: "viewChannels", ok: me.permissions.has("ViewChannel"), title: "ดูห้องในเซิร์ฟเวอร์", detail: "สิทธิ์ View Channel" },
+        { key: "manageMessages", ok: me.permissions.has("ManageMessages"), title: "จัดการข้อความ", detail: "สิทธิ์ Manage Messages" },
+        { key: "manageRoles", ok: me.permissions.has("ManageRoles"), title: "จัดการยศ", detail: "สิทธิ์ Manage Roles" },
+        { key: "viewAuditLog", ok: me.permissions.has("ViewAuditLog"), title: "ดู Audit Log", detail: "สิทธิ์ View Audit Log" },
+        { key: "sendMessages", ok: [...guild.channels.cache.values()].some(ch => ch.isTextBased() && ch.permissionsFor(me)?.has("SendMessages")), title: "ส่งข้อความ", detail: "มีอย่างน้อยหนึ่งห้องที่ส่งข้อความได้" }
+      ];
+      const all = readDashboardSettings(); const reportChannelId = all.arthurSecurity?.[guild.id]?.reportChannelId || "";
+      const reportChannel = reportChannelId ? guild.channels.cache.get(reportChannelId) : null;
+      const findings = checks.filter(x => !x.ok).map(x => ({ severity: "warning", title: x.title, detail: x.detail + " ยังไม่พร้อม", recommendation: "เปิดสิทธิ์นี้ให้ ON KING BOT ใน Discord Server Settings" }));
+      if (!reportChannel) findings.push({ severity: "warning", title: "ยังไม่ได้ตั้งห้องรายงาน", detail: "Arthur ยังไม่มีห้องสำหรับส่งรายงานความปลอดภัย", recommendation: "เลือกห้องรายงานส่วนตัวในหน้านี้" }));
+      return sendJson(response, 200, { ok: true, report: { checks, findings, recommendations: findings.map(x => x.recommendation), reportChannel: Boolean(reportChannel), checkedAt: new Date().toISOString(), scope: "ตรวจสอบสิทธิ์พื้นฐานของบอท ไม่ใช่การสแกนช่องโหว่ทั้งเซิร์ฟเวอร์" } }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/gang-role-map") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId")); const all = readDashboardSettings();
+      return sendJson(response, 200, { ok: true, roles: all.gangRoles?.[guild.id] || {} }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/gang-role-map") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request); const guild = getGuild(client, body.guildId);
+      const gangId = String(body.gangId || ""), roleName = String(body.roleName || "").trim().slice(0, 100);
+      if (!/^[0-9a-f-]{36}$/i.test(gangId) || !roleName) return sendJson(response, 400, { error: "ข้อมูลแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
+      const me = await guild.members.fetchMe(); if (!me.permissions.has("ManageRoles")) return sendJson(response, 403, { error: "บอทยังไม่มีสิทธิ์ Manage Roles" }, allowedOrigin);
+      const all = readDashboardSettings(); all.gangRoles ||= {}; all.gangRoles[guild.id] ||= {};
+      let roleId = all.gangRoles[guild.id][gangId]?.role_id;
+      let role = roleId ? await guild.roles.fetch(roleId).catch(() => null) : null;
+      if (!role) role = await guild.roles.create({ name: roleName, reason: "ON KING gang role sync" });
+      all.gangRoles[guild.id][gangId] = { role_id: role.id, role_name: role.name, updatedAt: new Date().toISOString() }; writeDashboardSettings(all);
+      return sendJson(response, 200, { ok: true, role: all.gangRoles[guild.id][gangId], message: "สร้าง/เชื่อมยศ Discord สำหรับแก๊งค์แล้ว" }, allowedOrigin);
+    }
+    if (request.method === "GET" && requestUrl.pathname === "/api/gang-default-guild") {
+      const all = readDashboardSettings(); return sendJson(response, 200, { ok: true, guildId: all.gangDefaultGuildId || "" }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/gang-default-guild") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request); const guild = getGuild(client, body.guildId);
+      const all = readDashboardSettings(); all.gangDefaultGuildId = guild.id; writeDashboardSettings(all);
+      return sendJson(response, 200, { ok: true, guildId: guild.id, message: "กำหนดเซิร์ฟเวอร์หลักสำหรับซิงก์แก๊งค์แล้ว" }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/gang-member-sync") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request); const guild = getGuild(client, body.guildId);
+      const gangId = String(body.gangId || ""), userId = String(body.userId || ""), action = String(body.action || "");
+      if (!/^[0-9a-f-]{36}$/i.test(gangId) || !/^[0-9a-f-]{36}$/i.test(userId) || !["add", "remove"].includes(action)) return sendJson(response, 400, { error: "ข้อมูลสมาชิกหรือแก๊งค์ไม่ถูกต้อง" }, allowedOrigin);
+      const all = readDashboardSettings(); const roleId = all.gangRoles?.[guild.id]?.[gangId]?.role_id;
+      if (!roleId) return sendJson(response, 404, { error: "ยังไม่ได้สร้างยศ Discord สำหรับแก๊งค์นี้" }, allowedOrigin);
+      const url = new URL(SUPABASE_URL + "/rest/v1/discord_members");
+      url.searchParams.set("select", "discord_user_id"); url.searchParams.set("linked_user_id", "eq." + userId); url.searchParams.set("guild_id", "eq." + guild.id); url.searchParams.set("is_in_guild", "eq.true"); url.searchParams.set("limit", "1");
+      const linked = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + actor.accessToken } });
+      if (!linked.ok) return sendJson(response, 502, { error: "อ่านข้อมูลบัญชี Discord ที่เชื่อมไว้ไม่สำเร็จ" }, allowedOrigin);
+      const rows = await linked.json(); const discordId = rows[0]?.discord_user_id;
+      if (!discordId) return sendJson(response, 404, { error: "สมาชิกยังไม่ได้เชื่อม Discord หรือไม่พบในเซิร์ฟเวอร์นี้" }, allowedOrigin);
+      const member = await guild.members.fetch(discordId).catch(() => null);
+      if (!member) return sendJson(response, 404, { error: "ไม่พบสมาชิกในเซิร์ฟเวอร์ Discord" }, allowedOrigin);
+      const role = await guild.roles.fetch(roleId).catch(() => null);
+      if (!role) return sendJson(response, 404, { error: "ไม่พบยศ Discord ที่เชื่อมไว้" }, allowedOrigin);
+      if (action === "add") await member.roles.add(role, "ON KING gang membership sync");
+      else if (member.roles.cache.has(role.id)) await member.roles.remove(role, "ON KING gang membership sync");
+      return sendJson(response, 200, { ok: true, message: action === "add" ? "ซิงก์ยศแก๊งค์ให้สมาชิกแล้ว" : "นำยศแก๊งค์ออกจากสมาชิกแล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/voice-channels") {
