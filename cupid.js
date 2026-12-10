@@ -42,8 +42,8 @@ function buildAnnouncementPayload(relationship, ended) {
   const values = { mention1: mentionEnabled ? "<@" + relationship.user1 + ">" : names.user1, mention2: mentionEnabled ? "<@" + relationship.user2 + ">" : names.user2, user1: names.user1, user2: names.user2, date, time, duration };
   const title = String(ended ? cfg.divorceAnnouncementTitle || "🖤 แจ้งสถานะความสัมพันธ์" : cfg.coupleAnnouncementTitle || "💍 ขอแสดงความยินดีกับคู่รักใหม่!").slice(0, 100);
   const template = String(ended ? cfg.divorceAnnouncementText || "ขอส่งกำลังใจให้ {mention1} และ {mention2} ขอบคุณทุกช่วงเวลาดี ๆ ที่เคยมีร่วมกันครับ" : cfg.coupleAnnouncementText || "ขอแสดงความยินดีกับ {mention1} และ {mention2} ขอให้รักกันนาน ๆ นะครับ 💛").slice(0, 1000);
-  const body = template.replace(/\\{(mention1|mention2|user1|user2|date|time|duration)\\}/g, (_, key) => values[key] || "");
-  return { content: (title + (body ? "\\n" + body : "")).slice(0, 1900), allowedMentions: { users: mentionEnabled ? [relationship.user1, relationship.user2] : [] } };
+  const body = template.replace(/\{(mention1|mention2|user1|user2|date|time|duration)\}/g, (_, key) => values[key] || "");
+  return { content: (title + (body ? "\n" + body : "")).slice(0, 1900), allowedMentions: { users: mentionEnabled ? [relationship.user1, relationship.user2] : [] } };
 }
 
 function embedFor(r, expired) {
@@ -139,7 +139,8 @@ async function complete(r, result) {
     const ch = chId ? await guild.channels.fetch(chId).catch(() => null) : null;
     if (ch && ch.isTextBased()) {
       const image = await card(relationship, false);
-      const announcement = buildAnnouncementPayload(relationship, false);\n      const posted = await ch.send({ ...announcement, files: [{ attachment: image, name: "on-king-couple.png" }] }).catch(() => null);
+      const announcement = buildAnnouncementPayload(relationship, false);
+      const posted = await ch.send({ ...announcement, files: [{ attachment: image, name: "on-king-couple.png" }] }).catch(() => null);
       if (posted) {
         relationship.cardChannelId = ch.id;
         relationship.cardMessageId = posted.id;
