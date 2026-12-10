@@ -27,34 +27,13 @@ function makeSvg(aName, bName, dateText, ended, cfg) {
   const bg1 = color(ended ? cfg.divorceBackground1 : cfg.coupleBackground1, ended ? "#160a12" : "#ff4f91");
   const bg2 = color(ended ? cfg.divorceBackground2 : cfg.coupleBackground2, ended ? "#08090e" : "#2b0922");
   const accent = color(cfg.accent, "#e8bd63");
-  const title = esc(ended ? (cfg.divorceTitle || "ON KING DIVORCE") : (cfg.coupleTitle || "ON KING COUPLE"));
-  const subtitle = esc(ended ? (cfg.divorceMessage || "สิ้นสุดความสัมพันธ์") : (cfg.coupleMessage || "เริ่มต้นความรักบทใหม่"));
-  const footer = esc(ended ? (cfg.divorceFooter || "ขอบคุณทุกช่วงเวลาที่เคยมีร่วมกัน") : (cfg.coupleFooter || "ขอให้รักนี้อยู่เคียงข้างกันตลอดไป"));
-  const date = esc(dateText);
   return Buffer.from(`<svg width="1536" height="512" viewBox="0 0 1536 512" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${bg1}"/><stop offset="1" stop-color="${bg2}"/></linearGradient>
-    <radialGradient id="glow"><stop stop-color="${accent}" stop-opacity=".48"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff1b8"/><stop offset=".48" stop-color="${accent}"/><stop offset="1" stop-color="#8d5a1e"/></linearGradient>
-    <filter id="shadow"><feGaussianBlur stdDeviation="9"/></filter>
-  </defs>
-  <rect width="1536" height="512" fill="url(#bg)"/>
-  <circle cx="768" cy="245" r="360" fill="url(#glow)"/>
-  <path d="M0 35 Q380 130 768 25 T1536 35 M0 480 Q380 380 768 490 T1536 480" fill="none" stroke="${accent}" stroke-width="3" opacity=".65"/>
-  <path d="M18 18 H1518 V494 H18 Z" fill="none" stroke="url(#gold)" stroke-width="7"/>
-  <path d="M34 34 H1502 V478 H34 Z" fill="none" stroke="${accent}" stroke-width="1.5" opacity=".65"/>
-  <g fill="${accent}" opacity=".75"><path d="M768 22 l18 28 -18 28 -18 -28z"/><path d="M768 432 l18 28 -18 28 -18 -28z"/><circle cx="65" cy="256" r="5"/><circle cx="1471" cy="256" r="5"/></g>
-  <g><circle cx="322" cy="230" r="137" fill="#050509" stroke="url(#gold)" stroke-width="12"/><circle cx="1214" cy="230" r="137" fill="#050509" stroke="url(#gold)" stroke-width="12"/><circle cx="322" cy="230" r="145" fill="none" stroke="${accent}" stroke-width="2"/><circle cx="1214" cy="230" r="145" fill="none" stroke="${accent}" stroke-width="2"/></g>
-  <text x="768" y="92" text-anchor="middle" font-family="Georgia,serif" font-size="66" font-weight="bold" fill="url(#gold)" letter-spacing="5">ON KING</text>
-  <text x="768" y="146" text-anchor="middle" font-family="Georgia,serif" font-size="42" font-style="italic" fill="#fff2f7">${title}</text>
-  <text x="768" y="214" text-anchor="middle" font-family="Georgia,serif" font-size="82" fill="${ended ? "#ff526b" : "#ffe2ed"}">${ended ? "♡" : "∞"}</text>
-  <rect x="500" y="282" width="536" height="72" rx="22" fill="#08070b" fill-opacity=".86" stroke="url(#gold)" stroke-width="4"/>
-  <text x="768" y="326" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="bold" fill="#fff1d1">${subtitle}</text>
-  <text x="768" y="389" text-anchor="middle" font-family="sans-serif" font-size="23" fill="#fff7e8">${date}</text>
-  <text x="768" y="452" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="url(#gold)">${footer}</text>
-  <text x="322" y="412" text-anchor="middle" font-family="sans-serif" font-size="25" fill="#fff">${esc(aName)}</text>
-  <text x="1214" y="412" text-anchor="middle" font-family="sans-serif" font-size="25" fill="#fff">${esc(bName)}</text>
-  <text x="768" y="492" text-anchor="middle" font-family="Georgia,serif" font-size="15" fill="${accent}" letter-spacing="4">ON KING COMMUNITY • CUPID</text>
+    <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${bg1}"/><stop offset="1" stop-color="${bg2}"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff1b8"/><stop offset=".5" stop-color="${accent}"/><stop offset="1" stop-color="#8d5a1e"/></linearGradient></defs>
+    <rect width="1536" height="512" fill="url(#bg)"/>
+    <path d="M0 35 Q380 130 768 25 T1536 35 M0 480 Q380 380 768 490 T1536 480" fill="none" stroke="${accent}" stroke-width="3" opacity=".65"/>
+    <path d="M18 18 H1518 V494 H18 Z" fill="none" stroke="url(#gold)" stroke-width="7"/>
+    <path d="M34 34 H1502 V478 H34 Z" fill="none" stroke="${accent}" stroke-width="1.5" opacity=".65"/>
+    <g fill="${accent}" opacity=".75"><path d="M768 22 l18 28 -18 28 -18 -28z"/><path d="M768 432 l18 28 -18 28 -18 -28z"/></g>
   </svg>`);
 }
 async function renderRelationshipCard(client, relationship, ended = false) {
@@ -62,7 +41,10 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const a = await client.users.fetch(relationship.user1).catch(() => null);
   const b = await client.users.fetch(relationship.user2).catch(() => null);
   const date = new Date(ended ? relationship.endedAt : relationship.createdAt);
-  const dateText = date.toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long", timeStyle: "short" });
+  const dateParts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", year: "2-digit" }).formatToParts(date).map(part => [part.type, part.value]));
+  const buddhistYear2 = String((Number(dateParts.year) + 543) % 100).padStart(2, "0");
+  const dateText = dateParts.day + "/" + dateParts.month + "/" + buddhistYear2;
+  const timeText = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date) + " น.";
   const baseUrl = String(process.env.ONKING_CUPID_CARD_TEMPLATE_BASE_URL || "https://onking1510u.netlify.app/assets/cupid").replace(/\/$/, "");
   const customBackgroundUrl = String(ended ? cfg.divorceBackgroundImageUrl || "" : cfg.coupleBackgroundImageUrl || "");
   const templateUrl = baseUrl + (ended ? "/on-king-divorce-card.png" : "/on-king-couple-card.png");
@@ -87,7 +69,8 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const accent = color(cfg.accent, "#e8bd63");
   const title = esc(ended ? (cfg.divorceTitle || "Divorce") : (cfg.coupleTitle || "Couple"));
   const message = esc(ended ? (cfg.divorceMessage || "สิ้นสุดความสัมพันธ์") : (cfg.coupleMessage || "เริ่มคบกันเมื่อ"));
-  const footer = esc(ended ? (cfg.divorceFooter || "ขอบคุณทุกช่วงเวลาที่เคยมีร่วมกัน") : (cfg.coupleFooter || "ขอให้รักนี้อยู่เคียงข้างกันตลอดไป"));
+  const showDate = cfg.cardShowDate === true;
+  const showMessage = cfg.cardShowMessage === true;
   const pos = (key, fallback, min, max) => {
     const value = Number(cfg[key]);
     return Number.isFinite(value) && value >= min && value <= max ? Math.round(value) : fallback;
@@ -124,22 +107,17 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const titleLayout = layoutValue("title", { x: 768, y: titleY, w: 700, h: 66, fontSize: 54 });
   const messageLayout = layoutValue("message", { x: 768, y: messageY, w: 700, h: 42, fontSize: 23 });
   const dateLayout = layoutValue("date", { x: 768, y: dateY, w: 700, h: 36, fontSize: 19 });
+  const timeLayout = layoutValue("time", { x: 768, y: 462, w: 500, h: 36, fontSize: 22 });
   const name1Layout = layoutValue("name1", { x: 322, y: nameY, w: 400, h: 38, fontSize: 25 });
   const name2Layout = layoutValue("name2", { x: 1214, y: nameY, w: 400, h: 38, fontSize: 25 });
   const footerLayout = layoutValue("footer", { x: 768, y: footerY, w: 800, h: 38, fontSize: 23 });
   const tint = Buffer.from(`<svg width="1536" height="512" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${bg1}" stop-opacity=".25"/><stop offset="1" stop-color="${bg2}" stop-opacity=".30"/></linearGradient></defs><rect width="1536" height="512" fill="url(#t)"/></svg>`);
   const overlay = Buffer.from(`<svg width="1536" height="512" xmlns="http://www.w3.org/2000/svg">
-    <defs><filter id="shadow"><feGaussianBlur stdDeviation="3"/></filter></defs>
-    <rect x="600" y="112" width="336" height="88" rx="24" fill="#10070d" fill-opacity=".35"/>
-    <text x="${titleLayout.x}" y="${titleLayout.y + titleLayout.fontSize * 0.35}" text-anchor="middle" font-family="Georgia,serif" font-size="${titleLayout.fontSize}" textLength="${titleLayout.w}" lengthAdjust="spacingAndGlyphs" font-style="italic" font-weight="bold" fill="${accent}" stroke="#210b16" stroke-width="1">${title}</text>
-    <rect x="586" y="344" width="364" height="43" rx="12" fill="#08060a" fill-opacity=".88" stroke="${accent}" stroke-width="2"/>
-    <text x="${messageLayout.x}" y="${messageLayout.y + messageLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${messageLayout.fontSize}" textLength="${messageLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff1d1">${message}</text>
-    <rect x="574" y="392" width="388" height="39" rx="10" fill="#08060a" fill-opacity=".90" stroke="${accent}" stroke-width="1.5"/>
-    <text x="${dateLayout.x}" y="${dateLayout.y + dateLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${dateLayout.fontSize}" textLength="${dateLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff">${esc(dateText)}</text>
     <text x="${name1Layout.x}" y="${name1Layout.y + name1Layout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${name1Layout.fontSize}" textLength="${name1Layout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(a?.globalName || a?.username || "สมาชิก 1")}</text>
     <text x="${name2Layout.x}" y="${name2Layout.y + name2Layout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${name2Layout.fontSize}" textLength="${name2Layout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(b?.globalName || b?.username || "สมาชิก 2")}</text>
-    <rect x="470" y="454" width="596" height="42" rx="12" fill="#08060a" fill-opacity=".78"/>
-    <text x="${footerLayout.x}" y="${footerLayout.y + footerLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${footerLayout.fontSize}" textLength="${footerLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="${accent}">${footer}</text>
+    <text x="${timeLayout.x}" y="${timeLayout.y + timeLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${timeLayout.fontSize}" textLength="${timeLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff1d1" stroke="#190811" stroke-width="1">${esc(timeText)}</text>
+    ${showDate ? `<text x="${dateLayout.x}" y="${dateLayout.y + dateLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${dateLayout.fontSize}" textLength="${dateLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff">${esc(dateText)}</text>` : ""}
+    ${showMessage ? `<text x="${messageLayout.x}" y="${messageLayout.y + messageLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${messageLayout.fontSize}" textLength="${messageLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff1d1">${message}</text>` : ""}
   </svg>`);
   const layers = [{ input: base }, { input: tint, blend: "soft-light" }, { input: overlay }];
   const left = await avatarBuffer(a), right = await avatarBuffer(b);
