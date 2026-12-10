@@ -178,6 +178,7 @@ function sanitizeCardSettings(input) {
   const out = {};
   for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("AnnouncementTitle") ? 80 : key.endsWith("AnnouncementText") ? 1000 : key.endsWith("Title") ? 48 : 100);
   if (input.announcementMentionsEnabled !== undefined) out.announcementMentionsEnabled = input.announcementMentionsEnabled === true || input.announcementMentionsEnabled === "true";
+  for (const key of ["cardShowDate","cardShowMessage"]) if (input[key] !== undefined) out[key] = input[key] === true || input[key] === "true";
   const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
   for (const key of ["coupleBackgroundImageUrl","divorceBackgroundImageUrl"]) {
@@ -191,7 +192,7 @@ function sanitizeCardSettings(input) {
     } catch {}
   }
   if (input.cardLayout && typeof input.cardLayout === "object" && !Array.isArray(input.cardLayout)) {
-    const keys = ["avatar1","avatar2","title","message","date","name1","name2","footer"];
+    const keys = ["avatar1","avatar2","title","message","date","time","name1","name2","footer"];
     const cleanMode = source => {
       if (!source || typeof source !== "object" || Array.isArray(source)) return undefined;
       const result = {};
@@ -221,7 +222,7 @@ function sanitizeCardSettings(input) {
     if (Number.isFinite(value) && value >= min && value <= max) out[key] = Math.round(value);
   }
   if (input.layout && typeof input.layout === "object" && !Array.isArray(input.layout)) {
-    const layoutKeys = ["avatar1","avatar2","title","message","date","name1","name2","footer"];
+    const layoutKeys = ["avatar1","avatar2","title","message","date","time","name1","name2","footer"];
     const layout = {};
     for (const key of layoutKeys) {
       const item = input.layout[key];
