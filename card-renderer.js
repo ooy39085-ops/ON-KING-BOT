@@ -127,7 +127,7 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   return sharp({ create: { width: 1536, height: 512, channels: 4, background: "#08080a" } }).composite(layers).png().toBuffer();
 }
 
-async function renderArthurSecurityCard(report) {
+async function renderArthurSecurityCard(report, botAvatarUrl = "") {
   const width = 1200, rowHeight = 76, top = 300;
   const rows = report.checks.map((item, index) => {
     const y = top + index * rowHeight;
@@ -163,7 +163,22 @@ async function renderArthurSecurityCard(report) {
   ${rows}
   <text x="48" y="${height-34}" font-size="15" fill="#8793a7">ขอบเขต: ${escapeSvg(report.scope)} • ON KING SECURITY</text>
   </svg>`;
-  return sharp(Buffer.from(svg)).png().toBuffer();
+  const layers = [{ input: Buffer.from(svg) }];
+  if (botAvatarUrl) {
+    try {
+      const response = await fetch(botAvatarUrl);
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length > 4 * 1024 * 1024) throw new Error("Avatar exceeds 4 MB");
+      const avatar = await sharp(bytes).resize(76, 76, { fit: "cover" }).png().toBuffer();
+      const frame = Buffer.from('<svg width="84" height="84" xmlns="http://www.w3.org/2000/svg"><circle cx="42" cy="42" r="41" fill="#d9ad4b"/><circle cx="42" cy="42" r="37" fill="#111722"/></svg>');
+      const mask = Buffer.from('<svg width="76" height="76" xmlns="http://www.w3.org/2000/svg"><circle cx="38" cy="38" r="38" fill="white"/></svg>');
+      const roundAvatar = await sharp(avatar).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+      layers.push({ input: frame, left: 42, top: 25 });
+      layers.push({ input: roundAvatar, left: 46, top: 29 });
+    } catch (error) { console.warn("[ARTHUR SECURITY] Could not load bot avatar:", error.message); }
+  }
+  return sharp({ create: { width, height, channels: 4, background: "#080d14" } }).composite(layers).png().toBuffer();
 }
 function escapeSvg(value) {
   return String(value ?? "").replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&apos;" }[ch]));
