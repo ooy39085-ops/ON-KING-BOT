@@ -174,10 +174,10 @@ function readAllCardSettings() {
   catch { return {}; }
 }
 function sanitizeCardSettings(input) {
-  const allowedText = ["coupleTitle","coupleMessage","coupleFooter","divorceTitle","divorceMessage","divorceFooter"];
+  const allowedText = ["coupleTitle","coupleMessage","coupleFooter","divorceTitle","divorceMessage","divorceFooter","coupleAnnouncementTitle","coupleAnnouncementText","divorceAnnouncementTitle","divorceAnnouncementText"];
   const out = {};
-  for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("Title") ? 48 : 100);
-  const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
+  for (const key of allowedText) if (input[key] !== undefined) out[key] = String(input[key]).trim().slice(0, key.endsWith("AnnouncementTitle") ? 80 : key.endsWith("AnnouncementText") ? 1000 : key.endsWith("Title") ? 48 : 100);
+  if (input.announcementMentionsEnabled !== undefined) out.announcementMentionsEnabled = input.announcementMentionsEnabled === true || input.announcementMentionsEnabled === "true";\n  const allowedColors = ["accent","coupleBackground1","coupleBackground2","divorceBackground1","divorceBackground2"];
   for (const key of allowedColors) if (input[key] !== undefined && /^#[0-9a-f]{6}$/i.test(String(input[key]))) out[key] = String(input[key]);
   for (const key of ["coupleBackgroundImageUrl","divorceBackgroundImageUrl"]) {
     if (input[key] === undefined) continue;
