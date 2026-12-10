@@ -1079,13 +1079,13 @@ async function handleOnKingSecurity(message) {
 }
 client.on(Events.MessageDelete, async message => {
   if (!message.guild || !message.author || message.author.bot) return;
-  recordAdminAuditEvent(message.guild.id, { type: "chat", action: "ลบข้อความ", memberId: message.author.id, memberTag: message.author.tag, channelId: message.channel?.id || "", channelName: message.channel?.name || "" });
+  recordAdminAuditEvent(message.guild.id, { type: "chat", action: "ลบข้อความ", memberId: message.author.id, memberTag: message.author.tag, channelId: message.channel?.id || "", channelName: message.channel?.name || "", details: String(message.content || "(ไม่มีเนื้อหาใน cache)").slice(0, 450) });
   const config = readDashboardSettingsSafe().adminLogs?.[message.guild.id];
   if (config?.enabled && config.messageChannelId) await sendConfiguredLog(message.guild, config.messageChannelId, "🗑️ ลบข้อความ\nสมาชิก: " + message.author.tag + "\nห้อง: #" + (message.channel?.name || "unknown") + "\nข้อความ: " + String(message.content || "(ไม่มีเนื้อหาใน cache)").slice(0, 900));
 });
 client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
   if (!newMessage.guild || !newMessage.author || newMessage.author.bot || oldMessage.content === newMessage.content) return;
-  recordAdminAuditEvent(newMessage.guild.id, { type: "chat", action: "แก้ไขข้อความ", memberId: newMessage.author.id, memberTag: newMessage.author.tag, channelId: newMessage.channel?.id || "", channelName: newMessage.channel?.name || "" });
+  recordAdminAuditEvent(newMessage.guild.id, { type: "chat", action: "แก้ไขข้อความ", memberId: newMessage.author.id, memberTag: newMessage.author.tag, channelId: newMessage.channel?.id || "", channelName: newMessage.channel?.name || "", details: "ก่อน: " + String(oldMessage.content || "").slice(0, 200) + " • หลัง: " + String(newMessage.content || "").slice(0, 200) });
   const config = readDashboardSettingsSafe().adminLogs?.[newMessage.guild.id];
   if (config?.enabled && config.messageChannelId) await sendConfiguredLog(newMessage.guild, config.messageChannelId, "✏️ แก้ไขข้อความ\nสมาชิก: " + newMessage.author.tag + "\nห้อง: #" + (newMessage.channel?.name || "unknown") + "\nก่อน: " + String(oldMessage.content || "").slice(0, 450) + "\nหลัง: " + String(newMessage.content || "").slice(0, 450));
 });
