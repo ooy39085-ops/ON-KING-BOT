@@ -3,6 +3,7 @@
 const http = require("node:http");
 const { GatewayIntentBits } = require("discord.js");
 const { renderArthurSecurityCard } = require("./card-renderer");
+const { getAdminAuditEvents } = require("./admin-audit");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -586,6 +587,32 @@ async function handleRequest(request, response, client) {
       return sendJson(response, 200, { ok: true, message: "บันทึกห้อง Arthur AI แล้ว", config: { channelId: channel.id, channelConfigured: true, apiKeyConfigured: Boolean(status.apiKeyConfigured), dailyUsage: 0 } }, allowedOrigin);
     }
 
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/admin-control/events") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      const type = String(requestUrl.searchParams.get("type") || "all");
+      const search = String(requestUrl.searchParams.get("search") || "").slice(0, 100);
+      const limit = Math.max(1, Math.min(200, Number(requestUrl.searchParams.get("limit")) || 100));
+      const events = getAdminAuditEvents(guild.id, { type, search, limit });
+      return sendJson(response, 200, { ok: true, guildId: guild.id, events, count: events.length, updatedAt: new Date().toISOString() }, allowedOrigin);
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/api/admin-control/voice") {
+      const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
+      await guild.channels.fetch().catch(() => null);
+      const channels = [...guild.channels.cache.values()]
+        .filter(channel => channel.isVoiceBased())
+        .map(channel => ({
+          id: channel.id, name: channel.name, parentId: channel.parentId || null,
+          members: [...channel.members.values()].filter(member => !member.user.bot).map(member => ({
+            id: member.id, tag: member.user.tag, displayName: member.displayName,
+            avatar: member.user.displayAvatarURL({ extension: "png", size: 64 })
+          }))
+        }))
+        .filter(channel => channel.members.length > 0 || channel.id);
+      const membersInVoice = channels.reduce((sum, channel) => sum + channel.members.length, 0);
+      return sendJson(response, 200, { ok: true, guildId: guild.id, channels, membersInVoice, updatedAt: new Date().toISOString() }, allowedOrigin);
+    }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/admin-logs/config") {
       const guild = getGuild(client, requestUrl.searchParams.get("guildId"));
