@@ -307,7 +307,8 @@ async function sendArthurSecurityReport(guild, report) {
   const me = await guild.members.fetchMe();
   const perms = channel.permissionsFor(me);
   if (!perms?.has("ViewChannel") || !perms?.has("SendMessages") || !perms?.has("AttachFiles")) throw new Error("บอทต้องมีสิทธิ์ View Channel, Send Messages และ Attach Files ในห้องรายงาน");
-  const image = await renderArthurSecurityCard(report);
+  const botAvatarUrl = guild.client.user?.displayAvatarURL({ extension: "png", size: 256 }) || "";
+  const image = await renderArthurSecurityCard(report, botAvatarUrl);
   const sent = await channel.send({
     files: [{ attachment: image, name: "on-king-security-report.png" }],
     allowedMentions: { parse: [] }
