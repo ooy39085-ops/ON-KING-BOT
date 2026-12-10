@@ -149,7 +149,7 @@ async function renderArthurSecurityCard(report, botAvatarUrl = "") {
   <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111722"/><stop offset="1" stop-color="#090d14"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff0b0"/><stop offset=".5" stop-color="#d9ad4b"/><stop offset="1" stop-color="#8c6324"/></linearGradient></defs>
   <rect width="1200" height="${height}" rx="24" fill="url(#bg)"/>
   <rect x="10" y="10" width="1180" height="${height-20}" rx="20" fill="none" stroke="url(#gold)" stroke-width="3"/>
-  <text x="48" y="72" font-size="34" font-weight="800" letter-spacing="1.5" fill="#f6d98b">ON KING COMMUNITY</text>
+  <text x="150" y="72" font-size="34" font-weight="800" letter-spacing="1.5" fill="#f6d98b">ON KING COMMUNITY</text>
   <text x="48" y="116" font-size="27" font-weight="700" fill="#f5f7fb">ARTHUR • SECURITY REPORT</text>
   <text x="48" y="153" font-size="17" fill="#9ca8bb">รายงานความปลอดภัยเซิร์ฟเวอร์ • ตรวจล่าสุด ${escapeSvg(date)}</text>
   <rect x="42" y="180" width="1116" height="94" rx="16" fill="#202735" stroke="#394456"/>
