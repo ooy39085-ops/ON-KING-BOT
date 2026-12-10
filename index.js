@@ -1149,7 +1149,7 @@ client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
   try {
     if (!guild || !entry.executor || entry.executor.bot) return;
     recordAdminAuditEvent(guild.id, {
-      type: "admin", action: "การดำเนินการของแอดมิน • " + String(entry.action),
+      type: "admin", action: "แอดมิน: " + ({ 1: "แก้ไขเซิร์ฟเวอร์", 10: "สร้างห้อง", 11: "แก้ไขห้อง", 12: "ลบห้อง", 20: "เตะสมาชิก", 22: "แบนสมาชิก", 23: "ปลดแบนสมาชิก", 24: "แก้ไขสมาชิก", 25: "เปลี่ยนยศสมาชิก", 26: "ย้ายสมาชิก", 27: "ตัดสมาชิกออกจากห้องเสียง", 28: "เพิ่มบอท", 30: "สร้างยศ", 31: "แก้ไขยศ", 32: "ลบยศ", 72: "ลบข้อความ", 73: "ลบข้อความจำนวนมาก", 74: "ปักหมุดข้อความ", 75: "ยกเลิกปักหมุดข้อความ" })[entry.action] || ("Audit Action " + entry.action),
       memberId: entry.target?.id || "", memberTag: entry.target?.tag || entry.target?.username || "",
       executorId: entry.executor.id, executorTag: entry.executor.tag || entry.executor.username,
       details: entry.target?.id ? "เป้าหมาย Discord ID: " + entry.target.id : "",
