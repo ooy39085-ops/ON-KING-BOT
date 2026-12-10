@@ -293,10 +293,10 @@ async function buildArthurSecurityReport(guild) {
     { key: "sendMessages", ok: [...guild.channels.cache.values()].some(ch => ch.isTextBased() && ch.permissionsFor(me)?.has("SendMessages")), title: "ส่งข้อความ", detail: "มีอย่างน้อยหนึ่งห้องที่ส่งข้อความได้" }
   ];
   const usableChannel = reportChannel && reportChannel.isTextBased() && typeof reportChannel.send === "function";
-  const findings = checks.filter(x => !x.ok).map(x => ({ severity: "warning", title: x.title, detail: x.detail + " ยังไม่พร้อม", recommendation: "เปิดสิทธิ์นี้ให้ ON KING BOT ใน Discord Server Settings" }));
-  if (!usableChannel) findings.push({ severity: "warning", title: "ยังไม่ได้ตั้งห้องรายงาน", detail: "Arthur ยังไม่มีห้องสำหรับส่งรายงานความปลอดภัย", recommendation: "เลือกห้องรายงานส่วนตัวในหน้านี้" });
-  const passed = checks.filter(x => x.ok).length + (usableChannel ? 1 : 0);
-  const total = checks.length + 1;
+  checks.push({ key: "reportChannel", ok: Boolean(usableChannel), title: "ห้องรายงาน Arthur", detail: "บอทเข้าถึงห้องรายงานได้" });
+  const findings = checks.filter(x => !x.ok).map(x => ({ severity: "warning", title: x.title, detail: x.detail + " ยังไม่พร้อม", recommendation: x.key === "reportChannel" ? "เลือกห้องรายงานและให้บอทมีสิทธิ์ View Channel, Send Messages และ Attach Files" : "เปิดสิทธิ์นี้ให้ ON KING BOT ใน Discord Server Settings" }));
+  const passed = checks.filter(x => x.ok).length;
+  const total = checks.length;
   return { checks, findings, recommendations: findings.map(x => x.recommendation), reportChannel: Boolean(usableChannel), reportChannelObject: usableChannel ? reportChannel : null, score: Math.round((passed / total) * 100), passed, total, checkedAt: new Date().toISOString(), scope: "ตรวจสอบสิทธิ์พื้นฐานของบอท ไม่ใช่การสแกนช่องโหว่ทั้งเซิร์ฟเวอร์" };
 }
 async function sendArthurSecurityReport(guild, report) {
