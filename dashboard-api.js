@@ -190,6 +190,27 @@ function sanitizeCardSettings(input) {
       if (parsed.protocol === "https:" && value.startsWith(expectedPrefix) && !parsed.search && !parsed.hash) out[key] = value;
     } catch {}
   }
+  if (input.cardLayout && typeof input.cardLayout === "object" && !Array.isArray(input.cardLayout)) {
+    const keys = ["avatar1","avatar2","title","message","date","name1","name2","footer"];
+    const cleanMode = source => {
+      if (!source || typeof source !== "object" || Array.isArray(source)) return undefined;
+      const result = {};
+      for (const key of keys) {
+        const item = source[key];
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+        const clean = {};
+        for (const [field, min, max] of [["x",0,1536],["y",0,512],["w",35,1200],["h",20,500],["fontSize",12,90]]) {
+          const value = Number(item[field]);
+          if (Number.isFinite(value) && value >= min && value <= max) clean[field] = Math.round(value * 100) / 100;
+        }
+        if (Object.keys(clean).length) result[key] = clean;
+      }
+      return result;
+    };
+    const couple = cleanMode(input.cardLayout.couple);
+    const divorce = cleanMode(input.cardLayout.divorce);
+    if (couple || divorce) out.cardLayout = { ...(couple ? {couple} : {}), ...(divorce ? {divorce} : {}) };
+  }
   const numericRanges = {
     avatarLeftX: [50, 420], avatarRightX: [900, 1236], avatarTop: [40, 200], avatarSize: [120, 300],
     titleY: [90, 220], messageY: [300, 410], dateY: [370, 460], nameY: [330, 450], footerY: [440, 505]
