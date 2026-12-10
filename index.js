@@ -1137,24 +1137,51 @@ client.on(Events.GuildMemberRemove, member => {
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
   const member = newState.member || oldState.member;
-  if (!guild || !member || member.user?.bot || oldState.channelId === newState.channelId) return;
-  const action = !oldState.channelId ? "เข้าห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง";
-  recordAdminAuditEvent(guild.id, {
-    type: "voice", action, memberId: member.id, memberTag: member.user.tag,
-    fromChannelId: oldState.channelId || "", fromChannelName: oldState.channel?.name || "",
-    toChannelId: newState.channelId || "", toChannelName: newState.channel?.name || "",
-    channelId: newState.channelId || oldState.channelId || "",
-    channelName: newState.channel?.name || oldState.channel?.name || ""
-  });
+  if (!guild || !member || member.user?.bot) return;
+  const events = [];
+  if (oldState.channelId !== newState.channelId) {
+    events.push({
+      type: "voice",
+      action: !oldState.channelId ? "เข้าห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง",
+      details: "จาก: " + (oldState.channel?.name || "—") + " → ไป: " + (newState.channel?.name || "—")
+    });
+  }
+  if (oldState.serverMute !== newState.serverMute) {
+    events.push({ type: "voice", action: newState.serverMute ? "แอดมินปิดไมค์สมาชิก (Server Mute)" : "แอดมินเปิดไมค์สมาชิก (Server Unmute)", details: "สถานะไมค์เซิร์ฟเวอร์: " + (newState.serverMute ? "ปิด" : "เปิด") });
+  }
+  if (oldState.serverDeaf !== newState.serverDeaf) {
+    events.push({ type: "voice", action: newState.serverDeaf ? "แอดมินปิดเสียงหูฟังสมาชิก (Server Deaf)" : "แอดมินเปิดเสียงหูฟังสมาชิก (Server Undeaf)", details: "สถานะเสียงเซิร์ฟเวอร์: " + (newState.serverDeaf ? "ปิด" : "เปิด") });
+  }
+  if (oldState.selfMute !== newState.selfMute) {
+    events.push({ type: "voice", action: newState.selfMute ? "สมาชิกปิดไมค์ตัวเอง" : "สมาชิกเปิดไมค์ตัวเอง", details: "สถานะไมค์ส่วนตัวเปลี่ยนแปลง" });
+  }
+  if (oldState.selfDeaf !== newState.selfDeaf) {
+    events.push({ type: "voice", action: newState.selfDeaf ? "สมาชิกปิดเสียงหูฟังตัวเอง" : "สมาชิกเปิดเสียงหูฟังตัวเอง", details: "สถานะเสียงส่วนตัวเปลี่ยนแปลง" });
+  }
+  for (const event of events) {
+    recordAdminAuditEvent(guild.id, {
+      ...event, memberId: member.id, memberTag: member.user.tag,
+      fromChannelId: oldState.channelId || "", fromChannelName: oldState.channel?.name || "",
+      toChannelId: newState.channelId || "", toChannelName: newState.channel?.name || "",
+      channelId: newState.channelId || oldState.channelId || "",
+      channelName: newState.channel?.name || oldState.channel?.name || ""
+    });
+  }
 });
 client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
   try {
     if (!guild || !entry.executor || entry.executor.bot) return;
+    const changes = Array.isArray(entry.changes) ? entry.changes : [];
+    const changeNames = changes.map(change => change.key);
+    let action = ({ 1: "แก้ไขเซิร์ฟเวอร์", 10: "สร้างห้อง", 11: "แก้ไขห้อง", 12: "ลบห้อง", 20: "เตะสมาชิก", 22: "แบนสมาชิก", 23: "ปลดแบนสมาชิก", 24: "แก้ไขสมาชิก", 25: "เปลี่ยนยศสมาชิก", 26: "ย้ายสมาชิก", 27: "ตัดสมาชิกออกจากห้องเสียง", 28: "เพิ่มบอท", 30: "สร้างยศ", 31: "แก้ไขยศ", 32: "ลบยศ", 72: "ลบข้อความ", 73: "ลบข้อความจำนวนมาก", 74: "ปักหมุดข้อความ", 75: "ยกเลิกปักหมุดข้อความ" })[entry.action] || ("Audit Action " + entry.action);
+    if (changeNames.includes("mute")) action = changes.find(change => change.key === "mute")?.new ? "แอดมินปิดไมค์สมาชิก" : "แอดมินเปิดไมค์สมาชิก";
+    if (changeNames.includes("deaf")) action = changes.find(change => change.key === "deaf")?.new ? "แอดมินปิดเสียงหูฟังสมาชิก" : "แอดมินเปิดเสียงหูฟังสมาชิก";
+    const details = changes.map(change => change.key + ": " + JSON.stringify(change.new ?? change.old ?? null)).join(" • ");
     recordAdminAuditEvent(guild.id, {
-      type: "admin", action: "แอดมิน: " + ({ 1: "แก้ไขเซิร์ฟเวอร์", 10: "สร้างห้อง", 11: "แก้ไขห้อง", 12: "ลบห้อง", 20: "เตะสมาชิก", 22: "แบนสมาชิก", 23: "ปลดแบนสมาชิก", 24: "แก้ไขสมาชิก", 25: "เปลี่ยนยศสมาชิก", 26: "ย้ายสมาชิก", 27: "ตัดสมาชิกออกจากห้องเสียง", 28: "เพิ่มบอท", 30: "สร้างยศ", 31: "แก้ไขยศ", 32: "ลบยศ", 72: "ลบข้อความ", 73: "ลบข้อความจำนวนมาก", 74: "ปักหมุดข้อความ", 75: "ยกเลิกปักหมุดข้อความ" })[entry.action] || ("Audit Action " + entry.action),
+      type: "admin", action: "แอดมิน: " + action,
       memberId: entry.target?.id || "", memberTag: entry.target?.tag || entry.target?.username || "",
       executorId: entry.executor.id, executorTag: entry.executor.tag || entry.executor.username,
-      details: entry.target?.id ? "เป้าหมาย Discord ID: " + entry.target.id : "",
+      details: (entry.target?.id ? "เป้าหมาย Discord ID: " + entry.target.id + " • " : "") + details,
       reason: entry.reason || ""
     });
   } catch (error) { console.error("[ADMIN AUDIT] Audit-log event failed:", error.message); }
