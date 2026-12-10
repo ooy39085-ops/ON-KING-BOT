@@ -150,10 +150,21 @@ async function getDiscordLinkedUser(request) {
   const guilds = await guildResponse.json();
   return { user, discordMe, guilds: Array.isArray(guilds) ? guilds : [] };
 }
-async function requireDiscordGuildOwner(request, client, guildId) {
+function canManageDiscordGuild(guild) {
+  if (!guild) return false;
+  if (guild.owner === true) return true;
+  // Discord permission bits: ADMINISTRATOR (0x8) and MANAGE_GUILD (0x20).
+  try { return (BigInt(guild.permissions || "0") & 0x28n) !== 0n; }
+  catch { return false; }
+}
+async function requireDiscordGuildManager(request, client, guildId) {
   const actor = await getDiscordLinkedUser(request);
   const guild = actor.guilds.find(item => item.id === String(guildId));
-  if (!guild || guild.owner !== true) { const e = new Error("เฉพาะเจ้าของเซิร์ฟเวอร์ Discord เท่านั้นที่แต่งการ์ดของเซิร์ฟเวอร์นี้ได้"); e.status = 403; throw e; }
+  if (!canManageDiscordGuild(guild)) {
+    const e = new Error("ต้องเป็นเจ้าของเซิร์ฟเวอร์ หรือมีสิทธิ์ Administrator / Manage Server ใน Discord จึงจะแต่งการ์ดได้");
+    e.status = 403;
+    throw e;
+  }
   const botGuild = client.guilds.cache.get(String(guildId));
   if (!botGuild) { const e = new Error("ยังไม่พบ ON KING BOT ในเซิร์ฟเวอร์นี้ กรุณาเพิ่มบอทก่อน"); e.status = 404; throw e; }
   return { ...actor, botGuild };
@@ -251,7 +262,7 @@ async function handleRequest(request, response, client) {
   if (request.method === "GET" && requestUrl.pathname === "/api/card-guilds") {
     try {
       const actor = await getDiscordLinkedUser(request);
-      const owned = actor.guilds.filter(guild => guild.owner === true && client.guilds.cache.has(guild.id))
+      const owned = actor.guilds.filter(guild => canManageDiscordGuild(guild) && client.guilds.cache.has(guild.id))
         .map(guild => ({ id: guild.id, name: guild.name, icon: guild.icon, memberCount: guild.approximate_member_count || null }));
       return sendJson(response, 200, { ok: true, guilds: owned }, allowedOrigin);
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
@@ -259,7 +270,7 @@ async function handleRequest(request, response, client) {
   if (request.method === "GET" && requestUrl.pathname === "/api/card-settings") {
     try {
       const guildId = requestUrl.searchParams.get("guildId");
-      await requireDiscordGuildOwner(request, client, guildId);
+      await requireDiscordGuildManager(request, client, guildId);
       const settings = readAllCardSettings()[guildId] || {};
       return sendJson(response, 200, { ok: true, settings }, allowedOrigin);
     } catch (error) { return sendJson(response, Number(error.status) || 500, { error: error.message }, allowedOrigin); }
@@ -268,7 +279,7 @@ async function handleRequest(request, response, client) {
     try {
       const body = await readJson(request);
       const guildId = String(body.guildId || "");
-      const actor = await requireDiscordGuildOwner(request, client, guildId);
+      const actor = await requireDiscordGuildManager(request, client, guildId);
       enforceMutationLimit(request, actor.user.id);
       const settings = readAllCardSettings();
       settings[guildId] = { ...(settings[guildId] || {}), ...sanitizeCardSettings(body.settings || {}), updatedAt: new Date().toISOString() };
