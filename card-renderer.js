@@ -131,15 +131,15 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const overlay = Buffer.from(`<svg width="1536" height="512" xmlns="http://www.w3.org/2000/svg">
     <defs><filter id="shadow"><feGaussianBlur stdDeviation="3"/></filter></defs>
     <rect x="600" y="112" width="336" height="88" rx="24" fill="#10070d" fill-opacity=".35"/>
-    <text x="${titleLayout.x}" y="${titleLayout.y + titleLayout.fontSize * 0.35}" text-anchor="middle" font-family="Georgia,serif" font-size="${titleLayout.fontSize}" font-style="italic" font-weight="bold" fill="${accent}" stroke="#210b16" stroke-width="1">${title}</text>
+    <text x="${titleLayout.x}" y="${titleLayout.y + titleLayout.fontSize * 0.35}" text-anchor="middle" font-family="Georgia,serif" font-size="${titleLayout.fontSize}" textLength="${titleLayout.w}" lengthAdjust="spacingAndGlyphs" font-style="italic" font-weight="bold" fill="${accent}" stroke="#210b16" stroke-width="1">${title}</text>
     <rect x="586" y="344" width="364" height="43" rx="12" fill="#08060a" fill-opacity=".88" stroke="${accent}" stroke-width="2"/>
-    <text x="${messageLayout.x}" y="${messageLayout.y + messageLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${messageLayout.fontSize}" font-weight="bold" fill="#fff1d1">${message}</text>
+    <text x="${messageLayout.x}" y="${messageLayout.y + messageLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${messageLayout.fontSize}" textLength="${messageLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff1d1">${message}</text>
     <rect x="574" y="392" width="388" height="39" rx="10" fill="#08060a" fill-opacity=".90" stroke="${accent}" stroke-width="1.5"/>
-    <text x="${dateLayout.x}" y="${dateLayout.y + dateLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${dateLayout.fontSize}" font-weight="bold" fill="#fff">${esc(dateText)}</text>
-    <text x="${name1Layout.x}" y="${name1Layout.y + name1Layout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${name1Layout.fontSize}" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(a?.globalName || a?.username || "สมาชิก 1")}</text>
-    <text x="${name2Layout.x}" y="${name2Layout.y + name2Layout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${name2Layout.fontSize}" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(b?.globalName || b?.username || "สมาชิก 2")}</text>
+    <text x="${dateLayout.x}" y="${dateLayout.y + dateLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${dateLayout.fontSize}" textLength="${dateLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff">${esc(dateText)}</text>
+    <text x="${name1Layout.x}" y="${name1Layout.y + name1Layout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${name1Layout.fontSize}" textLength="${name1Layout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(a?.globalName || a?.username || "สมาชิก 1")}</text>
+    <text x="${name2Layout.x}" y="${name2Layout.y + name2Layout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${name2Layout.fontSize}" textLength="${name2Layout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(b?.globalName || b?.username || "สมาชิก 2")}</text>
     <rect x="470" y="454" width="596" height="42" rx="12" fill="#08060a" fill-opacity=".78"/>
-    <text x="${footerLayout.x}" y="${footerLayout.y + footerLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${footerLayout.fontSize}" font-weight="bold" fill="${accent}">${footer}</text>
+    <text x="${footerLayout.x}" y="${footerLayout.y + footerLayout.fontSize * 0.35}" text-anchor="middle" font-family="sans-serif" font-size="${footerLayout.fontSize}" textLength="${footerLayout.w}" lengthAdjust="spacingAndGlyphs" font-weight="bold" fill="${accent}">${footer}</text>
   </svg>`);
   const layers = [{ input: base }, { input: tint, blend: "soft-light" }, { input: overlay }];
   const left = await avatarBuffer(a), right = await avatarBuffer(b);
