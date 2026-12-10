@@ -101,24 +101,47 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const dateY = pos("dateY", 418, 370, 460);
   const nameY = pos("nameY", 402, 330, 450);
   const footerY = pos("footerY", 483, 440, 505);
+  const layoutValue = (key, fallback) => {
+    const item = cfg.layout && typeof cfg.layout === "object" ? cfg.layout[key] : null;
+    if (!item || typeof item !== "object") return fallback;
+    const bounded = (field, min, max, defaultValue) => {
+      const value = Number(item[field]);
+      return Number.isFinite(value) && value >= min && value <= max ? Math.round(value) : defaultValue;
+    };
+    return {
+      x: bounded("x", 0, 1536, fallback.x),
+      y: bounded("y", 0, 512, fallback.y),
+      w: bounded("w", 80, 1200, fallback.w),
+      h: bounded("h", 20, 420, fallback.h),
+      fontSize: bounded("fontSize", 12, 90, fallback.fontSize)
+    };
+  };
+  const avatar1 = layoutValue("avatar1", { x: avatarLeftX, y: avatarTop, w: avatarSize, h: avatarSize, fontSize: 25 });
+  const avatar2 = layoutValue("avatar2", { x: avatarRightX, y: avatarTop, w: avatarSize, h: avatarSize, fontSize: 25 });
+  const titleLayout = layoutValue("title", { x: 768, y: titleY, w: 700, h: 66, fontSize: 54 });
+  const messageLayout = layoutValue("message", { x: 768, y: messageY, w: 700, h: 42, fontSize: 23 });
+  const dateLayout = layoutValue("date", { x: 768, y: dateY, w: 700, h: 36, fontSize: 19 });
+  const name1Layout = layoutValue("name1", { x: 322, y: nameY, w: 400, h: 38, fontSize: 25 });
+  const name2Layout = layoutValue("name2", { x: 1214, y: nameY, w: 400, h: 38, fontSize: 25 });
+  const footerLayout = layoutValue("footer", { x: 768, y: footerY, w: 800, h: 38, fontSize: 23 });
   const tint = Buffer.from(`<svg width="1536" height="512" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${bg1}" stop-opacity=".25"/><stop offset="1" stop-color="${bg2}" stop-opacity=".30"/></linearGradient></defs><rect width="1536" height="512" fill="url(#t)"/></svg>`);
   const overlay = Buffer.from(`<svg width="1536" height="512" xmlns="http://www.w3.org/2000/svg">
     <defs><filter id="shadow"><feGaussianBlur stdDeviation="3"/></filter></defs>
     <rect x="600" y="112" width="336" height="88" rx="24" fill="#10070d" fill-opacity=".35"/>
-    <text x="768" y="${titleY}" text-anchor="middle" font-family="Georgia,serif" font-size="54" font-style="italic" font-weight="bold" fill="${accent}" stroke="#210b16" stroke-width="1">${title}</text>
+    <text x="${titleLayout.x}" y="${titleLayout.y}" text-anchor="middle" font-family="Georgia,serif" font-size="${titleLayout.fontSize}" font-style="italic" font-weight="bold" fill="${accent}" stroke="#210b16" stroke-width="1">${title}</text>
     <rect x="586" y="344" width="364" height="43" rx="12" fill="#08060a" fill-opacity=".88" stroke="${accent}" stroke-width="2"/>
-    <text x="768" y="${messageY}" text-anchor="middle" font-family="sans-serif" font-size="23" font-weight="bold" fill="#fff1d1">${message}</text>
+    <text x="${messageLayout.x}" y="${messageLayout.y}" text-anchor="middle" font-family="sans-serif" font-size="${messageLayout.fontSize}" font-weight="bold" fill="#fff1d1">${message}</text>
     <rect x="574" y="392" width="388" height="39" rx="10" fill="#08060a" fill-opacity=".90" stroke="${accent}" stroke-width="1.5"/>
-    <text x="768" y="${dateY}" text-anchor="middle" font-family="sans-serif" font-size="19" font-weight="bold" fill="#fff">${esc(dateText)}</text>
-    <text x="322" y="${nameY}" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(a?.globalName || a?.username || "สมาชิก 1")}</text>
-    <text x="1214" y="${nameY}" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(b?.globalName || b?.username || "สมาชิก 2")}</text>
+    <text x="${dateLayout.x}" y="${dateLayout.y}" text-anchor="middle" font-family="sans-serif" font-size="${dateLayout.fontSize}" font-weight="bold" fill="#fff">${esc(dateText)}</text>
+    <text x="${name1Layout.x}" y="${name1Layout.y}" text-anchor="middle" font-family="sans-serif" font-size="${name1Layout.fontSize}" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(a?.globalName || a?.username || "สมาชิก 1")}</text>
+    <text x="${name2Layout.x}" y="${name2Layout.y}" text-anchor="middle" font-family="sans-serif" font-size="${name2Layout.fontSize}" font-weight="bold" fill="#fff" stroke="#190811" stroke-width="1">${esc(b?.globalName || b?.username || "สมาชิก 2")}</text>
     <rect x="470" y="454" width="596" height="42" rx="12" fill="#08060a" fill-opacity=".78"/>
-    <text x="768" y="${footerY}" text-anchor="middle" font-family="sans-serif" font-size="23" font-weight="bold" fill="${accent}">${footer}</text>
+    <text x="${footerLayout.x}" y="${footerLayout.y}" text-anchor="middle" font-family="sans-serif" font-size="${footerLayout.fontSize}" font-weight="bold" fill="${accent}">${footer}</text>
   </svg>`);
   const layers = [{ input: base }, { input: tint, blend: "soft-light" }, { input: overlay }];
   const left = await avatarBuffer(a), right = await avatarBuffer(b);
-  if (left) layers.push({ input: await circleAvatar(left, avatarSize), left: avatarLeftX, top: avatarTop });
-  if (right) layers.push({ input: await circleAvatar(right, avatarSize), left: avatarRightX, top: avatarTop });
+  if (left) layers.push({ input: await circleAvatar(left, avatar1.w), left: avatar1.x, top: avatar1.y });
+  if (right) layers.push({ input: await circleAvatar(right, avatar2.w), left: avatar2.x, top: avatar2.y });
   return sharp({ create: { width: 1536, height: 512, channels: 4, background: "#08080a" } }).composite(layers).png().toBuffer();
 }
 module.exports = { renderRelationshipCard, readSettings };
