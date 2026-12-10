@@ -675,14 +675,15 @@ async function handleRequest(request, response, client) {
       ];
       all.adminLogs[guild.id] = nextConfig;
       writeDashboardSettings(all);
+      const executorName = await getWebsiteDisplayName(actor);
       const auditEvent = {
         type: "admin", action: "เปลี่ยนการตั้งค่าห้องบันทึก",
-        executorId: actor.user.id, executorTag: actor.user.email || actor.user.id,
+        executorId: actor.user.id, executorTag: executorName,
         details: changes.join(" • ")
       };
       recordAdminAuditEvent(guild.id, auditEvent);
       const notifyIds = [...new Set([previous.voiceChannelId, previous.messageChannelId, voiceId, messageId].filter(Boolean))];
-      const notice = ["⚙️ ประวัติการตั้งค่าห้องบันทึก ON KING", "ผู้ดำเนินการ: " + (actor.user.email || actor.user.id), ...changes, "เวลา: " + new Date().toLocaleString("th-TH")].join("\n");
+      const notice = ["⚙️ ประวัติการตั้งค่าห้องบันทึก ON KING", "ผู้ดำเนินการ: " + executorName, ...changes, "เวลา: " + new Date().toLocaleString("th-TH")].join("\n");
       await Promise.all(notifyIds.map(async id => {
         const ch = await guild.channels.fetch(id).catch(() => null);
         if (ch?.isTextBased() && typeof ch.send === "function") await ch.send({ content: notice }).catch(() => {});
