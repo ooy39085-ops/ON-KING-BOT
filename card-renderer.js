@@ -101,8 +101,9 @@ async function renderRelationshipCard(client, relationship, ended = false) {
   const dateY = pos("dateY", 418, 370, 460);
   const nameY = pos("nameY", 402, 330, 450);
   const footerY = pos("footerY", 483, 440, 505);
+  const customLayout = cfg.cardLayout?.[ended ? "divorce" : "couple"] || null;
   const layoutValue = (key, fallback) => {
-    const item = cfg.layout && typeof cfg.layout === "object" ? cfg.layout[key] : null;
+    const item = customLayout && typeof customLayout === "object" ? customLayout[key] : null;
     if (!item || typeof item !== "object") return fallback;
     const bounded = (field, min, max, defaultValue) => {
       const value = Number(item[field]);
@@ -116,8 +117,10 @@ async function renderRelationshipCard(client, relationship, ended = false) {
       fontSize: bounded("fontSize", 12, 90, fallback.fontSize)
     };
   };
-  const avatar1 = layoutValue("avatar1", { x: avatarLeftX, y: avatarTop, w: avatarSize, h: avatarSize, fontSize: 25 });
-  const avatar2 = layoutValue("avatar2", { x: avatarRightX, y: avatarTop, w: avatarSize, h: avatarSize, fontSize: 25 });
+  const avatar1Value = layoutValue("avatar1", { x: avatarLeftX, y: avatarTop, w: avatarSize, h: avatarSize, fontSize: 25 });
+  const avatar2Value = layoutValue("avatar2", { x: avatarRightX, y: avatarTop, w: avatarSize, h: avatarSize, fontSize: 25 });
+  const avatar1 = customLayout?.avatar1 ? { ...avatar1Value, x: Math.round(avatar1Value.x-avatar1Value.w/2), y: Math.round(avatar1Value.y-avatar1Value.h/2) } : avatar1Value;
+  const avatar2 = customLayout?.avatar2 ? { ...avatar2Value, x: Math.round(avatar2Value.x-avatar2Value.w/2), y: Math.round(avatar2Value.y-avatar2Value.h/2) } : avatar2Value;
   const titleLayout = layoutValue("title", { x: 768, y: titleY, w: 700, h: 66, fontSize: 54 });
   const messageLayout = layoutValue("message", { x: 768, y: messageY, w: 700, h: 42, fontSize: 23 });
   const dateLayout = layoutValue("date", { x: 768, y: dateY, w: 700, h: 36, fontSize: 19 });
