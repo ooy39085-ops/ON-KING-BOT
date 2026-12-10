@@ -2,6 +2,7 @@
 
 const http = require("node:http");
 const { GatewayIntentBits } = require("discord.js");
+const { renderArthurSecurityCard } = require("./card-renderer");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -305,21 +306,12 @@ async function sendArthurSecurityReport(guild, report) {
   const lines = report.findings.length ? report.findings.map(item => "• **" + item.title + "** — " + item.detail + "\\nคำแนะนำ: " + item.recommendation).join("\\n") : "ไม่พบจุดที่ต้องแก้ไขจากรายการตรวจสอบพื้นฐาน";
   const me = await guild.members.fetchMe();
   const perms = channel.permissionsFor(me);
-  if (!perms?.has("ViewChannel") || !perms?.has("SendMessages") || !perms?.has("EmbedLinks")) throw new Error("บอทต้องมีสิทธิ์ View Channel, Send Messages และ Embed Links ในห้องรายงาน");
-  const sent = await channel.send({ embeds: [{
-    title: "🛡️ ARTHUR SECURITY REPORT",
-    description: "**คะแนนความปลอดภัยพื้นฐาน: " + report.score + "/100**\\nผ่าน " + report.passed + " จาก " + report.total + " รายการตรวจสอบ",
-    color: warnings ? 0xD69E2E : 0xD4AF37,
-    fields: [
-      { name: "จุดที่ต้องแก้ไข", value: String(warnings), inline: true },
-      { name: "รายการตรวจสอบ", value: String(report.total), inline: true },
-      { name: "สถานะ", value: warnings ? "ควรแก้ไข" : "ผ่านรายการพื้นฐาน", inline: true },
-      { name: "ผลการตรวจสอบ", value: lines.slice(0, 1024), inline: false },
-      { name: "ขอบเขตการตรวจ", value: report.scope, inline: false }
-    ],
-    footer: { text: "ON KING COMMUNITY • ARTHUR SECURITY" },
-    timestamp: report.checkedAt
-  }], allowedMentions: { parse: [] } });
+  if (!perms?.has("ViewChannel") || !perms?.has("SendMessages") || !perms?.has("AttachFiles")) throw new Error("บอทต้องมีสิทธิ์ View Channel, Send Messages และ Attach Files ในห้องรายงาน");
+  const image = await renderArthurSecurityCard(report);
+  const sent = await channel.send({
+    files: [{ attachment: image, name: "on-king-security-report.png" }],
+    allowedMentions: { parse: [] }
+  });
   console.log("[ARTHUR SECURITY] Report sent to #" + channel.name + " for guild " + guild.id + "; score=" + report.score);
   return sent;
 }
