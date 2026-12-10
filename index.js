@@ -1091,13 +1091,21 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
 });
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
-  if (!guild || oldState.channelId === newState.channelId) return;
+  if (!guild) return;
   const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
   if (!config?.enabled || !config.voiceChannelId) return;
   const member = newState.member || oldState.member;
   if (!member || member.user.bot) return;
-  const action = !oldState.channelId ? "เข้าร่วมห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง";
-  await sendConfiguredLog(guild, config.voiceChannelId, "🔊 " + action + "\nสมาชิก: " + member.user.tag + "\nจาก: " + (oldState.channel?.name || "—") + "\nไป: " + (newState.channel?.name || "—"));
+  const lines = [];
+  if (oldState.channelId !== newState.channelId) {
+    const action = !oldState.channelId ? "เข้าร่วมห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง";
+    lines.push("🔊 " + action, "จาก: " + (oldState.channel?.name || "—"), "ไป: " + (newState.channel?.name || "—"));
+  }
+  if (oldState.serverMute !== newState.serverMute) lines.push(newState.serverMute ? "🎙️ แอดมินปิดไมค์สมาชิก (Server Mute)" : "🎙️ แอดมินเปิดไมค์สมาชิก (Server Unmute)");
+  if (oldState.serverDeaf !== newState.serverDeaf) lines.push(newState.serverDeaf ? "🔇 แอดมินปิดเสียงหูฟังสมาชิก (Server Deaf)" : "🔊 แอดมินเปิดเสียงหูฟังสมาชิก (Server Undeaf)");
+  if (oldState.selfMute !== newState.selfMute) lines.push(newState.selfMute ? "สมาชิกปิดไมค์ตัวเอง" : "สมาชิกเปิดไมค์ตัวเอง");
+  if (oldState.selfDeaf !== newState.selfDeaf) lines.push(newState.selfDeaf ? "สมาชิกปิดเสียงหูฟังตัวเอง" : "สมาชิกเปิดเสียงหูฟังตัวเอง");
+  if (lines.length) await sendConfiguredLog(guild, config.voiceChannelId, lines.join("\n") + "\nสมาชิก: " + member.user.tag);
 });
 
 client.on(Events.MessageCreate, async (message) => {
