@@ -3,7 +3,7 @@
 const http = require("node:http");
 const { GatewayIntentBits } = require("discord.js");
 const { renderArthurSecurityCard } = require("./card-renderer");
-const { getAdminAuditEvents } = require("./admin-audit");
+const { getAdminAuditEvents, recordAdminAuditEvent } = require("./admin-audit");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -628,9 +628,37 @@ async function handleRequest(request, response, client) {
         if (!ch || ch.guildId !== guild.id || !ch.isTextBased() || typeof ch.send !== "function") return sendJson(response, 400, { error: "กรุณาเลือกห้องข้อความสำหรับ Log ให้ถูกต้อง" }, allowedOrigin);
       }
       const all = readDashboardSettings(); all.adminLogs ||= {};
-      all.adminLogs[guild.id] = { enabled: body.enabled !== false, voiceChannelId: voiceId, messageChannelId: messageId, updatedAt: new Date().toISOString() };
+      const previous = all.adminLogs[guild.id] || { enabled: true, voiceChannelId: "", messageChannelId: "" };
+      const nextConfig = { enabled: body.enabled !== false, voiceChannelId: voiceId, messageChannelId: messageId, updatedAt: new Date().toISOString() };
+      const channelName = async id => {
+        if (!id) return "ไม่ได้เลือก";
+        const ch = await guild.channels.fetch(id).catch(() => null);
+        return ch ? "#" + ch.name : id;
+      };
+      const [oldVoiceName, newVoiceName, oldChatName, newChatName] = await Promise.all([
+        channelName(previous.voiceChannelId), channelName(voiceId),
+        channelName(previous.messageChannelId), channelName(messageId)
+      ]);
+      const changes = [
+        "สถานะระบบ: " + (previous.enabled === false ? "ปิด" : "เปิด") + " → " + (nextConfig.enabled ? "เปิด" : "ปิด"),
+        "ห้อง Voice Log: " + oldVoiceName + " → " + newVoiceName,
+        "ห้อง Chat / Member Log: " + oldChatName + " → " + newChatName
+      ];
+      all.adminLogs[guild.id] = nextConfig;
       writeDashboardSettings(all);
-      return sendJson(response, 200, { ok: true, config: all.adminLogs[guild.id], auditLogAccess: Boolean(guild.members.me?.permissions.has("ViewAuditLog")), message: "บันทึกการตั้งค่า Admin Logs แล้ว" }, allowedOrigin);
+      const auditEvent = {
+        type: "admin", action: "เปลี่ยนการตั้งค่าห้องบันทึก",
+        executorId: actor.user.id, executorTag: actor.user.email || actor.user.id,
+        details: changes.join(" • ")
+      };
+      recordAdminAuditEvent(guild.id, auditEvent);
+      const notifyIds = [...new Set([previous.voiceChannelId, previous.messageChannelId, voiceId, messageId].filter(Boolean))];
+      const notice = ["⚙️ ประวัติการตั้งค่าห้องบันทึก ON KING", "ผู้ดำเนินการ: " + (actor.user.email || actor.user.id), ...changes, "เวลา: " + new Date().toLocaleString("th-TH")].join("\n");
+      await Promise.all(notifyIds.map(async id => {
+        const ch = await guild.channels.fetch(id).catch(() => null);
+        if (ch?.isTextBased() && typeof ch.send === "function") await ch.send({ content: notice }).catch(() => {});
+      }));
+      return sendJson(response, 200, { ok: true, config: all.adminLogs[guild.id], auditLogAccess: Boolean(guild.members.me?.permissions.has("ViewAuditLog")), message: "บันทึกการตั้งค่า Admin Logs และประวัติการเปลี่ยนแปลงแล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/security/config") {
