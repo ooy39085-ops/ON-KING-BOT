@@ -16,7 +16,7 @@ const CARD_SETTINGS_FILE = path.join(process.cwd(), "on-king-card-settings.json"
 const PORT = Number(process.env.PORT || 8080);
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "";
-const DEFAULT_DASHBOARD_ORIGINS = ["https://onking1510u.netlify.app"];
+const DEFAULT_DASHBOARD_ORIGINS = ["https://onking1510u.netlify.app", "https://on-king-website.onking-1510.workers.dev"];
 const ALLOWED_ORIGINS = [...new Set([
   ...DEFAULT_DASHBOARD_ORIGINS,
   ...(process.env.DASHBOARD_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)
