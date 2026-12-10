@@ -278,6 +278,52 @@ function writeDashboardSettings(value) {
   fs.renameSync(temp, DASHBOARD_SETTINGS_FILE);
 }
 
+
+async function buildArthurSecurityReport(guild) {
+  const me = await guild.members.fetchMe();
+  const all = readDashboardSettings();
+  const reportChannelId = all.arthurSecurity?.[guild.id]?.reportChannelId || "";
+  const reportChannel = reportChannelId ? await guild.channels.fetch(reportChannelId).catch(() => null) : null;
+  const checks = [
+    { key: "viewChannels", ok: me.permissions.has("ViewChannel"), title: "ดูห้องในเซิร์ฟเวอร์", detail: "สิทธิ์ View Channel" },
+    { key: "manageMessages", ok: me.permissions.has("ManageMessages"), title: "จัดการข้อความ", detail: "สิทธิ์ Manage Messages" },
+    { key: "manageRoles", ok: me.permissions.has("ManageRoles"), title: "จัดการยศ", detail: "สิทธิ์ Manage Roles" },
+    { key: "viewAuditLog", ok: me.permissions.has("ViewAuditLog"), title: "ดู Audit Log", detail: "สิทธิ์ View Audit Log" },
+    { key: "sendMessages", ok: [...guild.channels.cache.values()].some(ch => ch.isTextBased() && ch.permissionsFor(me)?.has("SendMessages")), title: "ส่งข้อความ", detail: "มีอย่างน้อยหนึ่งห้องที่ส่งข้อความได้" }
+  ];
+  const usableChannel = reportChannel && reportChannel.isTextBased() && typeof reportChannel.send === "function";
+  const findings = checks.filter(x => !x.ok).map(x => ({ severity: "warning", title: x.title, detail: x.detail + " ยังไม่พร้อม", recommendation: "เปิดสิทธิ์นี้ให้ ON KING BOT ใน Discord Server Settings" }));
+  if (!usableChannel) findings.push({ severity: "warning", title: "ยังไม่ได้ตั้งห้องรายงาน", detail: "Arthur ยังไม่มีห้องสำหรับส่งรายงานความปลอดภัย", recommendation: "เลือกห้องรายงานส่วนตัวในหน้านี้" });
+  const passed = checks.filter(x => x.ok).length + (usableChannel ? 1 : 0);
+  const total = checks.length + 1;
+  return { checks, findings, recommendations: findings.map(x => x.recommendation), reportChannel: Boolean(usableChannel), reportChannelObject: usableChannel ? reportChannel : null, score: Math.round((passed / total) * 100), passed, total, checkedAt: new Date().toISOString(), scope: "ตรวจสอบสิทธิ์พื้นฐานของบอท ไม่ใช่การสแกนช่องโหว่ทั้งเซิร์ฟเวอร์" };
+}
+async function sendArthurSecurityReport(guild, report) {
+  const channel = report.reportChannelObject;
+  if (!channel) throw new Error("ยังไม่ได้ตั้งห้องรายงาน Arthur หรือบอทเข้าถึงห้องไม่ได้");
+  const warnings = report.findings.filter(item => item.severity === "warning").length;
+  const lines = report.findings.length ? report.findings.map(item => "• **" + item.title + "** — " + item.detail + "\\nคำแนะนำ: " + item.recommendation).join("\\n") : "ไม่พบจุดที่ต้องแก้ไขจากรายการตรวจสอบพื้นฐาน";
+  const me = await guild.members.fetchMe();
+  const perms = channel.permissionsFor(me);
+  if (!perms?.has("ViewChannel") || !perms?.has("SendMessages") || !perms?.has("EmbedLinks")) throw new Error("บอทต้องมีสิทธิ์ View Channel, Send Messages และ Embed Links ในห้องรายงาน");
+  const sent = await channel.send({ embeds: [{
+    title: "🛡️ ARTHUR SECURITY REPORT",
+    description: "**คะแนนความปลอดภัยพื้นฐาน: " + report.score + "/100**\\nผ่าน " + report.passed + " จาก " + report.total + " รายการตรวจสอบ",
+    color: warnings ? 0xD69E2E : 0xD4AF37,
+    fields: [
+      { name: "จุดที่ต้องแก้ไข", value: String(warnings), inline: true },
+      { name: "รายการตรวจสอบ", value: String(report.total), inline: true },
+      { name: "สถานะ", value: warnings ? "ควรแก้ไข" : "ผ่านรายการพื้นฐาน", inline: true },
+      { name: "ผลการตรวจสอบ", value: lines.slice(0, 1024), inline: false },
+      { name: "ขอบเขตการตรวจ", value: report.scope, inline: false }
+    ],
+    footer: { text: "ON KING COMMUNITY • ARTHUR SECURITY" },
+    timestamp: report.checkedAt
+  }], allowedMentions: { parse: [] } });
+  console.log("[ARTHUR SECURITY] Report sent to #" + channel.name + " for guild " + guild.id + "; score=" + report.score);
+  return sent;
+}
+
 async function handleRequest(request, response, client) {
   const requestUrl = new URL(request.url, "http://localhost");
   const origin = request.headers.origin || "";
@@ -606,19 +652,22 @@ async function handleRequest(request, response, client) {
       const guildId = String(requestUrl.searchParams.get("guildId") || "");
       const visibleGuild = actorDiscord.guilds.find(g => g.id === guildId);
       if (!visibleGuild || (!visibleGuild.owner && (BigInt(visibleGuild.permissions || "0") & 0x28n) === 0n)) return sendJson(response, 403, { error: "ต้องเป็นเจ้าของเซิร์ฟเวอร์หรือมีสิทธิ์ Manage Server/Administrator" }, allowedOrigin);
-      const guild = getGuild(client, guildId); const me = await guild.members.fetchMe();
-      const checks = [
-        { key: "viewChannels", ok: me.permissions.has("ViewChannel"), title: "ดูห้องในเซิร์ฟเวอร์", detail: "สิทธิ์ View Channel" },
-        { key: "manageMessages", ok: me.permissions.has("ManageMessages"), title: "จัดการข้อความ", detail: "สิทธิ์ Manage Messages" },
-        { key: "manageRoles", ok: me.permissions.has("ManageRoles"), title: "จัดการยศ", detail: "สิทธิ์ Manage Roles" },
-        { key: "viewAuditLog", ok: me.permissions.has("ViewAuditLog"), title: "ดู Audit Log", detail: "สิทธิ์ View Audit Log" },
-        { key: "sendMessages", ok: [...guild.channels.cache.values()].some(ch => ch.isTextBased() && ch.permissionsFor(me)?.has("SendMessages")), title: "ส่งข้อความ", detail: "มีอย่างน้อยหนึ่งห้องที่ส่งข้อความได้" }
-      ];
-      const all = readDashboardSettings(); const reportChannelId = all.arthurSecurity?.[guild.id]?.reportChannelId || "";
-      const reportChannel = reportChannelId ? guild.channels.cache.get(reportChannelId) : null;
-      const findings = checks.filter(x => !x.ok).map(x => ({ severity: "warning", title: x.title, detail: x.detail + " ยังไม่พร้อม", recommendation: "เปิดสิทธิ์นี้ให้ ON KING BOT ใน Discord Server Settings" }));
-      if (!reportChannel) findings.push({ severity: "warning", title: "ยังไม่ได้ตั้งห้องรายงาน", detail: "Arthur ยังไม่มีห้องสำหรับส่งรายงานความปลอดภัย", recommendation: "เลือกห้องรายงานส่วนตัวในหน้านี้" });
-      return sendJson(response, 200, { ok: true, report: { checks, findings, recommendations: findings.map(x => x.recommendation), reportChannel: Boolean(reportChannel), checkedAt: new Date().toISOString(), scope: "ตรวจสอบสิทธิ์พื้นฐานของบอท ไม่ใช่การสแกนช่องโหว่ทั้งเซิร์ฟเวอร์" } }, allowedOrigin);
+      const guild = getGuild(client, guildId);
+      const report = await buildArthurSecurityReport(guild);
+      delete report.reportChannelObject;
+      return sendJson(response, 200, { ok: true, report }, allowedOrigin);
+    }
+    if (request.method === "POST" && requestUrl.pathname === "/api/arthur-security/report") {
+      enforceMutationLimit(request, actor.user.id);
+      const body = await readJson(request);
+      const guild = getGuild(client, body.guildId);
+      const actorDiscord = await getDiscordLinkedUser(request);
+      const visibleGuild = actorDiscord.guilds.find(g => g.id === guild.id);
+      if (!visibleGuild || (!visibleGuild.owner && (BigInt(visibleGuild.permissions || "0") & 0x28n) === 0n)) return sendJson(response, 403, { error: "ต้องเป็นเจ้าของเซิร์ฟเวอร์หรือมีสิทธิ์ Manage Server/Administrator" }, allowedOrigin);
+      const report = await buildArthurSecurityReport(guild);
+      const sent = await sendArthurSecurityReport(guild, report);
+      delete report.reportChannelObject;
+      return sendJson(response, 200, { ok: true, report, messageId: sent.id, message: "ส่งรายงานความปลอดภัยเข้า Discord แล้ว" }, allowedOrigin);
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/gang-role-map") {
@@ -833,6 +882,22 @@ function startDashboardApi(client) {
   server.listen(PORT, "0.0.0.0", () => {
     console.log("ON KING Dashboard API listening on 0.0.0.0:" + PORT);
   });
+  const arthurSecurityTimer = setInterval(async () => {
+    const all = readDashboardSettings();
+    const configured = Object.entries(all.arthurSecurity || {}).filter(([, config]) => config?.reportChannelId);
+    for (const [guildId] of configured) {
+      try {
+        const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+        if (!guild) continue;
+        const report = await buildArthurSecurityReport(guild);
+        await sendArthurSecurityReport(guild, report);
+      } catch (error) {
+        console.error("[ARTHUR SECURITY] Scheduled report failed for guild " + guildId + ":", error.message);
+      }
+    }
+  }, 60 * 60 * 1000);
+  arthurSecurityTimer.unref?.();
+  console.log("[ARTHUR SECURITY] Automatic report schedule enabled: every 60 minutes.");
   return server;
 }
 
