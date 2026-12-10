@@ -2,7 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { SlashCommandBuilder, ChannelType, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder } = require("discord.js");
-const { renderRelationshipCard } = require("./card-renderer");
+const { renderRelationshipCard, readSettings } = require("./card-renderer");
 const FILE = path.join(process.cwd(), "on-king-cupid-data.json");
 const TTL = 3600000, INTERVAL = 30000;
 let clientRef;
@@ -27,6 +27,25 @@ function save() { const tmp = FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringif
 function coupleFor(gid, uid) { return data.couples.find(c => c.guildId === gid && (c.user1 === uid || c.user2 === uid)); }
 function remaining(ts) { const ms = Math.max(0, ts - Date.now()); return Math.floor(ms / 60000) + " นาที " + Math.floor(ms % 60000 / 1000) + " วินาที"; }
 async function card(c, ended) { return renderRelationshipCard(clientRef, c, ended); }
+function buildAnnouncementPayload(relationship, ended) {
+  const cfg = readSettings(relationship.guildId);
+  const user1 = clientRef.users.cache.get(relationship.user1);
+  const user2 = clientRef.users.cache.get(relationship.user2);
+  const mentionEnabled = cfg.announcementMentionsEnabled !== false;
+  const names = { user1: user1?.globalName || user1?.username || "สมาชิกคนที่ 1", user2: user2?.globalName || user2?.username || "สมาชิกคนที่ 2" };
+  const when = new Date(ended ? relationship.endedAt : relationship.createdAt);
+  const date = when.toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long" });
+  const time = when.toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" }) + " น.";
+  const elapsed = Math.max(0, Number(relationship.endedAt || Date.now()) - Number(relationship.createdAt || Date.now()));
+  const days = Math.floor(elapsed / 86400000), hours = Math.floor((elapsed % 86400000) / 3600000);
+  const duration = days ? days + " วัน " + hours + " ชั่วโมง" : hours + " ชั่วโมง";
+  const values = { mention1: mentionEnabled ? "<@" + relationship.user1 + ">" : names.user1, mention2: mentionEnabled ? "<@" + relationship.user2 + ">" : names.user2, user1: names.user1, user2: names.user2, date, time, duration };
+  const title = String(ended ? cfg.divorceAnnouncementTitle || "🖤 แจ้งสถานะความสัมพันธ์" : cfg.coupleAnnouncementTitle || "💍 ขอแสดงความยินดีกับคู่รักใหม่!").slice(0, 100);
+  const template = String(ended ? cfg.divorceAnnouncementText || "ขอส่งกำลังใจให้ {mention1} และ {mention2} ขอบคุณทุกช่วงเวลาดี ๆ ที่เคยมีร่วมกันครับ" : cfg.coupleAnnouncementText || "ขอแสดงความยินดีกับ {mention1} และ {mention2} ขอให้รักกันนาน ๆ นะครับ 💛").slice(0, 1000);
+  const body = template.replace(/\\{(mention1|mention2|user1|user2|date|time|duration)\\}/g, (_, key) => values[key] || "");
+  return { content: (title + (body ? "\\n" + body : "")).slice(0, 1900), allowedMentions: { users: mentionEnabled ? [relationship.user1, relationship.user2] : [] } };
+}
+
 function embedFor(r, expired) {
   const marriage = r.type === "marriage";
   return new EmbedBuilder().setColor(expired ? 0x777777 : marriage ? 0xD4AF37 : 0x777777)
@@ -120,7 +139,7 @@ async function complete(r, result) {
     const ch = chId ? await guild.channels.fetch(chId).catch(() => null) : null;
     if (ch && ch.isTextBased()) {
       const image = await card(relationship, false);
-      const posted = await ch.send({ files: [{ attachment: image, name: "on-king-couple.png" }] }).catch(() => null);
+      const announcement = buildAnnouncementPayload(relationship, false);\n      const posted = await ch.send({ ...announcement, files: [{ attachment: image, name: "on-king-couple.png" }] }).catch(() => null);
       if (posted) {
         relationship.cardChannelId = ch.id;
         relationship.cardMessageId = posted.id;
@@ -133,7 +152,7 @@ async function complete(r, result) {
     if (oldMsg) { const image = await card(relationship, true); await oldMsg.edit({ content: "สถานะความสัมพันธ์สิ้นสุดลงแล้ว", embeds: [], files: [{ attachment: image, name: "on-king-divorce.png" }] }).catch(() => {}); }
     const chId = data.settings[r.guildId]?.divorceAnnouncementChannelId;
     const ch = chId ? await guild.channels.fetch(chId).catch(() => null) : null;
-    if (ch && ch.isTextBased()) { const image = await card(relationship, true); await ch.send({ files: [{ attachment: image, name: "on-king-divorce.png" }] }).catch(() => {}); }
+    if (ch && ch.isTextBased()) { const image = await card(relationship, true); const announcement = buildAnnouncementPayload(relationship, true); await ch.send({ ...announcement, files: [{ attachment: image, name: "on-king-divorce.png" }] }).catch(() => {}); }
   }
 }
 function schedule(r) {
