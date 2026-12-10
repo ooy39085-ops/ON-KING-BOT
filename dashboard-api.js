@@ -199,6 +199,25 @@ function sanitizeCardSettings(input) {
     const value = Number(input[key]);
     if (Number.isFinite(value) && value >= min && value <= max) out[key] = Math.round(value);
   }
+  if (input.layout && typeof input.layout === "object" && !Array.isArray(input.layout)) {
+    const layoutKeys = ["avatar1","avatar2","title","message","date","name1","name2","footer"];
+    const layout = {};
+    for (const key of layoutKeys) {
+      const item = input.layout[key];
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const limits = { x: [0, 1536], y: [0, 512], w: [80, 1200], h: [20, 420], fontSize: [12, 90] };
+      const clean = {};
+      for (const [field, [min, max]] of Object.entries(limits)) {
+        const value = Number(item[field]);
+        if (Number.isFinite(value) && value >= min && value <= max) clean[field] = Math.round(value);
+      }
+      if (Object.keys(clean).length) {
+        if (key.startsWith("avatar")) clean.h = clean.w = Math.max(80, Math.min(420, clean.w || 244));
+        layout[key] = clean;
+      }
+    }
+    if (Object.keys(layout).length) out.layout = layout;
+  }
   return out;
 }
 function saveAllCardSettings(settings) {
