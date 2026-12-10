@@ -21,6 +21,7 @@ const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-pres
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
+const { recordAdminAuditEvent } = require("./admin-audit");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -43,7 +44,7 @@ if (fs.existsSync(CONFIG_PATH)) {
 
 if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Hostrix");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration]
 });
 const arthurAI = createArthurAI();
 client.arthurAI = arthurAI;
@@ -1112,6 +1113,49 @@ client.on(Events.Error, (error) => {
 
 process.on("unhandledRejection", (error) => {
   console.error("Unhandled promise rejection:", error);
+});
+
+
+client.on(Events.GuildMemberAdd, member => {
+  if (!member.guild || member.user.bot) return;
+  recordAdminAuditEvent(member.guild.id, {
+    type: "member", action: "สมาชิกเข้าร่วมเซิร์ฟเวอร์",
+    memberId: member.id, memberTag: member.user.tag,
+    details: "เข้าร่วม ON KING COMMUNITY"
+  });
+});
+client.on(Events.GuildMemberRemove, member => {
+  if (!member.guild || member.user?.bot) return;
+  recordAdminAuditEvent(member.guild.id, {
+    type: "member", action: "สมาชิกออกจากเซิร์ฟเวอร์",
+    memberId: member.id, memberTag: member.user?.tag || member.id,
+    details: "ออกจาก ON KING COMMUNITY"
+  });
+});
+client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+  const guild = newState.guild || oldState.guild;
+  const member = newState.member || oldState.member;
+  if (!guild || !member || member.user?.bot || oldState.channelId === newState.channelId) return;
+  const action = !oldState.channelId ? "เข้าห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง";
+  recordAdminAuditEvent(guild.id, {
+    type: "voice", action, memberId: member.id, memberTag: member.user.tag,
+    fromChannelId: oldState.channelId || "", fromChannelName: oldState.channel?.name || "",
+    toChannelId: newState.channelId || "", toChannelName: newState.channel?.name || "",
+    channelId: newState.channelId || oldState.channelId || "",
+    channelName: newState.channel?.name || oldState.channel?.name || ""
+  });
+});
+client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
+  try {
+    if (!guild || !entry.executor || entry.executor.bot) return;
+    recordAdminAuditEvent(guild.id, {
+      type: "admin", action: "การดำเนินการของแอดมิน • " + String(entry.action),
+      memberId: entry.target?.id || "", memberTag: entry.target?.tag || entry.target?.username || "",
+      executorId: entry.executor.id, executorTag: entry.executor.tag || entry.executor.username,
+      details: entry.target?.id ? "เป้าหมาย Discord ID: " + entry.target.id : "",
+      reason: entry.reason || ""
+    });
+  } catch (error) { console.error("[ADMIN AUDIT] Audit-log event failed:", error.message); }
 });
 
 startDashboardApi(client);
