@@ -143,35 +143,35 @@ async function renderArthurSecurityCard(report, botAvatarUrl = "") {
     const status = ok ? "PASS" : "NEEDS FIX";
     const statusColor = ok ? "#42c98a" : "#ff7373";
     const label = labels[item.key] || [String(item.key || "Security check"), "Permission check"];
-    return \`<rect x="42" y="\${y}" width="1116" height="62" rx="12" fill="\${index % 2 ? "#202735" : "#252e3d"}"/>
-      <circle cx="76" cy="\${y+31}" r="15" fill="\${statusColor}" opacity=".18"/>
-      <text x="76" y="\${y+38}" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="700" fill="\${statusColor}">\${ok ? "✓" : "!"}</text>
-      <text x="112" y="\${y+37}" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="600" fill="#f4f6fb">\${escapeSvg(label[0])}</text>
-      <text x="820" y="\${y+37}" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#aab4c5">\${escapeSvg(label[1])}</text>
-      <text x="1125" y="\${y+37}" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="\${statusColor}">\${status}</text>\`;
+    return `<rect x="42" y="${y}" width="1116" height="62" rx="12" fill="${index % 2 ? "#202735" : "#252e3d"}"/>
+      <circle cx="76" cy="${y+31}" r="15" fill="${statusColor}" opacity=".18"/>
+      <text x="76" y="${y+38}" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="700" fill="${statusColor}">${ok ? "✓" : "!"}</text>
+      <text x="112" y="${y+37}" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="600" fill="#f4f6fb">${escapeSvg(label[0])}</text>
+      <text x="820" y="${y+37}" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#aab4c5">${escapeSvg(label[1])}</text>
+      <text x="1125" y="${y+37}" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="${statusColor}">${status}</text>`;
   }).join("");
   const date = new Intl.DateTimeFormat("en-GB", { timeZone:"Asia/Bangkok", day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hourCycle:"h23" }).format(new Date(report.checkedAt));
   const scoreColor = report.score >= 80 ? "#42c98a" : report.score >= 50 ? "#e7b94f" : "#ff7373";
   const findings = report.findings.length;
   const height = top + report.checks.length * rowHeight + 112;
-  const svg = \`<svg width="\${width}" height="\${height}" viewBox="0 0 1200 \${height}" xmlns="http://www.w3.org/2000/svg">
+  const svg = `<svg width="${width}" height="${height}" viewBox="0 0 1200 ${height}" xmlns="http://www.w3.org/2000/svg">
   <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111722"/><stop offset="1" stop-color="#090d14"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff0b0"/><stop offset=".5" stop-color="#d9ad4b"/><stop offset="1" stop-color="#8c6324"/></linearGradient></defs>
-  <rect width="1200" height="\${height}" rx="24" fill="url(#bg)"/>
-  <rect x="10" y="10" width="1180" height="\${height-20}" rx="20" fill="none" stroke="url(#gold)" stroke-width="3"/>
+  <rect width="1200" height="${height}" rx="24" fill="url(#bg)"/>
+  <rect x="10" y="10" width="1180" height="${height-20}" rx="20" fill="none" stroke="url(#gold)" stroke-width="3"/>
   <text x="150" y="66" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="800" letter-spacing="1.2" fill="#f6d98b">ON KING COMMUNITY</text>
   <text x="150" y="108" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="700" fill="#f5f7fb">ARTHUR • SECURITY REPORT</text>
-  <text x="150" y="143" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#9ca8bb">SERVER SECURITY OVERVIEW  |  LAST CHECKED: \${escapeSvg(date)} (UTC+7)</text>
+  <text x="150" y="143" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#9ca8bb">SERVER SECURITY OVERVIEW  |  LAST CHECKED: ${escapeSvg(date)} (UTC+7)</text>
   <rect x="42" y="170" width="1116" height="112" rx="16" fill="#202735" stroke="#394456"/>
   <text x="72" y="208" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#b9c3d3">SECURITY SCORE</text>
-  <text x="72" y="258" font-family="DejaVu Sans, sans-serif" font-size="43" font-weight="800" fill="\${scoreColor}">\${report.score}%</text>
+  <text x="72" y="258" font-family="DejaVu Sans, sans-serif" font-size="43" font-weight="800" fill="${scoreColor}">${report.score}%</text>
   <text x="410" y="208" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#b9c3d3">CHECKS PASSED</text>
-  <text x="410" y="254" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="700" fill="#f4f6fb">\${report.passed} / \${report.total}</text>
+  <text x="410" y="254" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="700" fill="#f4f6fb">${report.passed} / ${report.total}</text>
   <text x="690" y="208" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#b9c3d3">ISSUES TO FIX</text>
-  <text x="690" y="254" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="700" fill="\${findings ? "#ff8585" : "#42c98a"}">\${findings}</text>
+  <text x="690" y="254" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="700" fill="${findings ? "#ff8585" : "#42c98a"}">${findings}</text>
   <text x="42" y="312" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="#d9b45d">SECURITY CHECKLIST</text>
-  \${rows}
-  <text x="48" y="\${height-32}" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#8793a7">SCOPE: BASIC BOT PERMISSION CHECKS ONLY — NOT A FULL SERVER VULNERABILITY SCAN</text>
-  </svg>\`;
+  ${rows}
+  <text x="48" y="${height-32}" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#8793a7">SCOPE: BASIC BOT PERMISSION CHECKS ONLY — NOT A FULL SERVER VULNERABILITY SCAN</text>
+  </svg>`;
   const layers = [{ input: Buffer.from(svg) }];
   if (botAvatarUrl) {
     try {
