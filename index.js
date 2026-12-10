@@ -1126,21 +1126,53 @@ process.on("unhandledRejection", (error) => {
 });
 
 
-client.on(Events.GuildMemberAdd, member => {
+client.on(Events.GuildMemberAdd, async member => {
   if (!member.guild || member.user.bot) return;
   recordAdminAuditEvent(member.guild.id, {
     type: "member", action: "สมาชิกเข้าร่วมเซิร์ฟเวอร์",
     memberId: member.id, memberTag: member.user.tag,
     details: "เข้าร่วม ON KING COMMUNITY"
   });
+  const config = readDashboardSettingsSafe().adminLogs?.[member.guild.id];
+  if (config?.enabled && config.messageChannelId) {
+    await sendConfiguredLog(member.guild, config.messageChannelId,
+      "🟢 สมาชิกเข้าร่วมเซิร์ฟเวอร์\nสมาชิก: " + member.user.tag + "\nID: " + member.id);
+  }
 });
-client.on(Events.GuildMemberRemove, member => {
+client.on(Events.GuildMemberRemove, async member => {
   if (!member.guild || member.user?.bot) return;
   recordAdminAuditEvent(member.guild.id, {
     type: "member", action: "สมาชิกออกจากเซิร์ฟเวอร์",
     memberId: member.id, memberTag: member.user?.tag || member.id,
     details: "ออกจาก ON KING COMMUNITY"
   });
+  const config = readDashboardSettingsSafe().adminLogs?.[member.guild.id];
+  if (config?.enabled && config.messageChannelId) {
+    await sendConfiguredLog(member.guild, config.messageChannelId,
+      "🔴 สมาชิกออกจากเซิร์ฟเวอร์\nสมาชิก: " + (member.user?.tag || member.id) + "\nID: " + member.id);
+  }
+});
+client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
+  if (!newMember.guild || newMember.user.bot) return;
+  const changes = [];
+  if (oldMember.nickname !== newMember.nickname) changes.push("ชื่อเล่น: " + (oldMember.nickname || "ไม่มี") + " → " + (newMember.nickname || "ไม่มี"));
+  const before = new Set(oldMember.roles.cache.keys());
+  const after = new Set(newMember.roles.cache.keys());
+  const added = [...after].filter(id => !before.has(id)).map(id => newMember.guild.roles.cache.get(id)?.name || id);
+  const removed = [...before].filter(id => !after.has(id)).map(id => oldMember.guild.roles.cache.get(id)?.name || id);
+  if (added.length) changes.push("เพิ่มยศ: " + added.join(", "));
+  if (removed.length) changes.push("ถอดยศ: " + removed.join(", "));
+  if (!changes.length) return;
+  recordAdminAuditEvent(newMember.guild.id, {
+    type: "member", action: "เปลี่ยนข้อมูลสมาชิก / ยศ",
+    memberId: newMember.id, memberTag: newMember.user.tag,
+    details: changes.join(" • ")
+  });
+  const config = readDashboardSettingsSafe().adminLogs?.[newMember.guild.id];
+  if (config?.enabled && config.messageChannelId) {
+    sendConfiguredLog(newMember.guild, config.messageChannelId,
+      "🧾 มีการเปลี่ยนแปลงข้อมูลสมาชิก\nสมาชิก: " + newMember.user.tag + "\n" + changes.join("\n"));
+  }
 });
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
@@ -1185,13 +1217,26 @@ client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
     if (changeNames.includes("mute")) action = changes.find(change => change.key === "mute")?.new ? "แอดมินปิดไมค์สมาชิก" : "แอดมินเปิดไมค์สมาชิก";
     if (changeNames.includes("deaf")) action = changes.find(change => change.key === "deaf")?.new ? "แอดมินปิดเสียงหูฟังสมาชิก" : "แอดมินเปิดเสียงหูฟังสมาชิก";
     const details = changes.map(change => change.key + ": " + JSON.stringify(change.new ?? change.old ?? null)).join(" • ");
+    const targetTag = entry.target?.tag || entry.target?.username || entry.target?.id || "ไม่ระบุ";
+    const executorTag = entry.executor.tag || entry.executor.username || entry.executor.id;
     recordAdminAuditEvent(guild.id, {
       type: "admin", action: "แอดมิน: " + action,
-      memberId: entry.target?.id || "", memberTag: entry.target?.tag || entry.target?.username || "",
-      executorId: entry.executor.id, executorTag: entry.executor.tag || entry.executor.username,
+      memberId: entry.target?.id || "", memberTag: targetTag,
+      executorId: entry.executor.id, executorTag,
       details: (entry.target?.id ? "เป้าหมาย Discord ID: " + entry.target.id + " • " : "") + details,
       reason: entry.reason || ""
     });
+    const memberRelatedActions = new Set([20, 22, 23, 24, 25, 26, 27, 72, 73]);
+    const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
+    if (memberRelatedActions.has(Number(entry.action)) && config?.enabled && config.messageChannelId) {
+      const label = "🛡️ ประวัติการดำเนินการกับสมาชิก";
+      const lines = [label, "การกระทำ: " + action, "ผู้ดำเนินการ: " + executorTag,
+        "สมาชิกเป้าหมาย: " + targetTag];
+      if (entry.target?.id) lines.push("สมาชิก ID: " + entry.target.id);
+      if (entry.reason) lines.push("เหตุผล: " + entry.reason);
+      if (details) lines.push("รายละเอียด: " + details.slice(0, 700));
+      sendConfiguredLog(guild, config.messageChannelId, lines.join("\n"));
+    }
   } catch (error) { console.error("[ADMIN AUDIT] Audit-log event failed:", error.message); }
 });
 
