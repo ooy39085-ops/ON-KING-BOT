@@ -131,6 +131,35 @@ async function getAuthenticatedAdmin(request) {
   return { user, role, accessToken: token };
 }
 
+async function getWebsiteDisplayName(actor) {
+  const user = actor?.user || {};
+  const userId = String(user.id || "");
+  if (userId && SUPABASE_KEY && actor?.accessToken) {
+    try {
+      const profileUrl = new URL(SUPABASE_URL + "/rest/v1/profiles");
+      profileUrl.searchParams.set("select", "display_name,username");
+      profileUrl.searchParams.set("id", "eq." + userId);
+      profileUrl.searchParams.set("limit", "1");
+      const response = await fetch(profileUrl, {
+        headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + actor.accessToken }
+      });
+      if (response.ok) {
+        const rows = await response.json();
+        const profile = Array.isArray(rows) ? rows[0] : null;
+        const displayName = String(profile?.display_name || profile?.username || "").trim();
+        if (displayName) return displayName.slice(0, 100);
+      } else {
+        console.warn("[ADMIN AUDIT] Could not load website display name:", response.status);
+      }
+    } catch (error) {
+      console.warn("[ADMIN AUDIT] Could not load website display name:", error.message);
+    }
+  }
+  const metadata = user.user_metadata || {};
+  const fallback = metadata.display_name || metadata.full_name || metadata.name || metadata.username;
+  return String(fallback || "สมาชิก ON KING").trim().slice(0, 100);
+}
+
 async function getDiscordLinkedUser(request) {
   if (!SUPABASE_KEY) { const e = new Error("ยังไม่ได้ตั้งค่า Supabase publishable/anon key บน Hostrix"); e.status = 503; throw e; }
   const match = String(request.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
