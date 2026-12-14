@@ -23,6 +23,25 @@ async function main() {
     });
     const recent = logs.getRecentActivity(guildId, userId, 10);
     assert.equal(recent.length, 1);
+
+    const eventUserId = "444444444444444444";
+    const eventMember = {
+      id: eventUserId, user: { id: eventUserId, bot: false, tag: "VoiceMember#0001", username: "VoiceMember" },
+      displayName: "VoiceMember",
+      guild: { id: guildId, channels: { fetch: async () => null } }
+    };
+    await logs.onMemberJoin(eventMember);
+    await logs.onMemberLeave(eventMember);
+    await logs.onVoiceStateUpdate(
+      { channelId: "333333333333333331", selfMute: false, serverMute: false, selfDeaf: false, serverDeaf: false, member: eventMember, guild: eventMember.guild },
+      { channelId: "333333333333333332", selfMute: true, serverMute: false, selfDeaf: true, serverDeaf: false, member: eventMember, guild: eventMember.guild }
+    );
+    const eventHistory = logs.getRecentActivity(guildId, eventUserId, 10);
+    assert.ok(eventHistory.some(item => item.action === "เข้าร่วมเซิร์ฟเวอร์"));
+    assert.ok(eventHistory.some(item => item.action === "ออกจากเซิร์ฟเวอร์"));
+    assert.ok(eventHistory.some(item => item.action === "ย้ายห้องเสียง"));
+    assert.ok(eventHistory.some(item => item.action === "ปิดไมค์ด้วยตนเอง"));
+    assert.ok(eventHistory.some(item => item.action === "ปิดเสียงด้วยตนเอง"));
     await logs.onAuditLogEntry({
       action: require("discord.js").AuditLogEvent.MemberBanAdd,
       executor: { id: "777777777777777777", tag: "Moderator#0001", username: "Moderator", bot: false },
