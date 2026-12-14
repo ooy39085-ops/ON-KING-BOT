@@ -212,7 +212,7 @@ function createOnKingSecurity(client) {
             "ตรวจพบ: " + reason,
             "ผลการดำเนินการ: " + (deleted ? "ลบข้อความแล้ว + แจ้งสมาชิก" : "ลบไม่สำเร็จ — ตรวจสอบสิทธิ์ Manage Messages"),
             "เวลา: " + timestamp
-          ].join("\\n"),
+          ].join("\n"),
           allowedMentions: { parse: [] }
         });
         // Persist the new message ID before attempting to remove the previous alert.
