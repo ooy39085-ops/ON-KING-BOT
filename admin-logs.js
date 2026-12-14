@@ -80,13 +80,14 @@ function createAdminLogs(client) {
       timestamp,
       details: String(entry.details || "").slice(0, 300)
     });
-    pruneActivity(store, timestamp);
+    pruneActivity(store);
     writeJson(ACTIVITY_FILE, store);
   }
 
   function getRecentActivity(guildId, userId, limit = 10) {
     const store = readJson(ACTIVITY_FILE);
     pruneActivity(store);
+    writeJson(ACTIVITY_FILE, store);
     return store.records
       .filter(item => item.guildId === String(guildId) && item.userId === String(userId))
       .sort((a, b) => b.timestamp - a.timestamp)
