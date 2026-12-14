@@ -510,7 +510,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
       const messageChannelId = String(body.messageChannelId || "");
       const enabled = body.enabled !== false;
       if (enabled && (!voiceChannelId || !messageChannelId || voiceChannelId === messageChannelId)) {
-        return sendJson(response, 400, { error: "กรุณาเลือกห้อง Voice Log และ Chat Log แยกกัน" }, allowedOrigin);
+        return sendJson(response, 400, { error: "กรุณาเลือกห้องประวัติสมาชิกและประวัติแอดมินแยกกัน" }, allowedOrigin);
       }
       const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
       for (const channelId of [voiceChannelId, messageChannelId].filter(Boolean)) {
@@ -529,7 +529,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
           overwrite.type === 1 && overwrite.id !== client.user?.id && overwrite.id !== guild.ownerId && overwrite.allow.has("ViewChannel")
         );
         if (everyoneCanView !== false || unsafeRoleAccess || unsafeMemberAccess) {
-          return sendJson(response, 400, { error: "ห้อง Log ต้องเป็นห้องส่วนตัวที่เห็นได้เฉพาะ Owner, Admin/Manage Server และบอท" }, allowedOrigin);
+          return sendJson(response, 400, { error: "ห้องประวัติทั้งสองห้องต้องเป็นห้องส่วนตัวที่เห็นได้เฉพาะ Owner, Admin/Manage Server และบอท" }, allowedOrigin);
         }
         if (!botCanSend) return sendJson(response, 400, { error: "ON KING BOT ต้องมี View Channel และ Send Messages ในห้อง Log" }, allowedOrigin);
       }
@@ -539,7 +539,7 @@ async function handleRequest(request, response, client, arthurAI, onKingSecurity
         ok: true,
         config,
         auditLogAccess: Boolean(botMember?.permissions?.has("ViewAuditLog")),
-        message: "บันทึกห้อง Voice Log และ Chat Log แล้ว"
+        message: "บันทึกห้องประวัติสมาชิกและประวัติแอดมินแล้ว"
       }, allowedOrigin);
     }
 
