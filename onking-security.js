@@ -34,6 +34,7 @@ function defaults() {
     blockSuspiciousLinks: true,
     blockAllLinks: false,
     alertChannelId: "",
+    lastAlertMessageId: "",
     exemptChannelIds: [],
     blockedDomains: [],
     maxMessages: 5,
@@ -87,7 +88,7 @@ function createOnKingSecurity(client) {
 
   function getConfig(guildId) {
     const saved = store.guilds[String(guildId)] || {};
-    return { ...defaults(), ...saved, exemptChannelIds: Array.isArray(saved.exemptChannelIds) ? saved.exemptChannelIds : [], blockedDomains: Array.isArray(saved.blockedDomains) ? saved.blockedDomains : [] };
+    return { ...defaults(), ...saved, lastAlertMessageId: typeof saved.lastAlertMessageId === "string" ? saved.lastAlertMessageId : "", exemptChannelIds: Array.isArray(saved.exemptChannelIds) ? saved.exemptChannelIds : [], blockedDomains: Array.isArray(saved.blockedDomains) ? saved.blockedDomains : [] };
   }
 
   function setConfig(guildId, patch) {
@@ -196,18 +197,37 @@ function createOnKingSecurity(client) {
       await message.author.send("⚠️ ON KING SECURITY แจ้งเตือน\nข้อความของคุณถูกตรวจพบว่า: " + reason + (deleted ? " และระบบลบข้อความแล้ว" : " แต่บอทยังไม่มีสิทธิ์ลบข้อความในห้องนี้") + "\nกรุณาปฏิบัติตามกฎของเซิร์ฟเวอร์ครับ").catch(() => {});
     }
     if (notify && alertChannel?.isTextBased() && typeof alertChannel.send === "function") {
-      await alertChannel.send({
-        content: [
-          "🛡️ **ON KING SECURITY ALERT**",
-          "สมาชิก: " + String(message.author.tag || message.author.username || message.author.id),
-          "User ID: " + message.author.id,
-          "ห้อง: <#" + message.channelId + ">",
-          "ตรวจพบ: " + reason,
-          "ผลการดำเนินการ: " + (deleted ? "ลบข้อความแล้ว + แจ้งสมาชิก" : "ลบไม่สำเร็จ — ตรวจสอบสิทธิ์ Manage Messages"),
-          "เวลา: " + new Date().toISOString()
-        ].join("\n"),
-        allowedMentions: { parse: [] }
-      }).catch(error => console.error("[ON KING SECURITY] ส่งแจ้งเตือนไม่สำเร็จ:", error.message));
+      const timestamp = new Intl.DateTimeFormat("th-TH", {
+        timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium", hour12: false
+      }).format(new Date());
+      const previousMessageId = getConfig(guildId).lastAlertMessageId;
+      try {
+        // Send first. Keep the previous alert intact if the new send fails.
+        const sent = await alertChannel.send({
+          content: [
+            "🛡️ **ON KING SECURITY ALERT**",
+            "สมาชิก: " + String(message.author.tag || message.author.username || message.author.id),
+            "User ID: " + message.author.id,
+            "ห้อง: <#" + message.channelId + ">",
+            "ตรวจพบ: " + reason,
+            "ผลการดำเนินการ: " + (deleted ? "ลบข้อความแล้ว + แจ้งสมาชิก" : "ลบไม่สำเร็จ — ตรวจสอบสิทธิ์ Manage Messages"),
+            "เวลา: " + timestamp
+          ].join("\n"),
+          allowedMentions: { parse: [] }
+        });
+        // Persist the new message ID before attempting to remove the previous alert.
+        const current = getConfig(guildId);
+        store.guilds[guildId] = { ...current, lastAlertMessageId: sent.id };
+        saveStore(store);
+        if (previousMessageId && previousMessageId !== sent.id) {
+          const previous = await alertChannel.messages.fetch(previousMessageId).catch(() => null);
+          if (previous && previous.author?.id === client.user?.id) {
+            await previous.delete().catch(error => console.warn("[ON KING SECURITY] ลบแจ้งเตือนเดิมไม่สำเร็จ:", error.message));
+          }
+        }
+      } catch (error) {
+        console.error("[ON KING SECURITY] ส่งหรือบันทึกแจ้งเตือนไม่สำเร็จ; คงข้อความเดิมไว้:", error.message);
+      }
     }
     return true;
   }
