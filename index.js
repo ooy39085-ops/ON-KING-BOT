@@ -1081,13 +1081,13 @@ client.on(Events.MessageDelete, async message => {
   if (!message.guild || !message.author || message.author.bot) return;
   recordAdminAuditEvent(message.guild.id, { type: "chat", action: "ลบข้อความ", memberId: message.author.id, memberTag: message.author.tag, channelId: message.channel?.id || "", channelName: message.channel?.name || "", details: String(message.content || "(ไม่มีเนื้อหาใน cache)").slice(0, 450) });
   const config = readDashboardSettingsSafe().adminLogs?.[message.guild.id];
-  if (config?.enabled && config.messageChannelId) await sendConfiguredLog(message.guild, config.messageChannelId, "🗑️ ลบข้อความ\nสมาชิก: " + message.author.tag + "\nห้อง: #" + (message.channel?.name || "unknown") + "\nข้อความ: " + String(message.content || "(ไม่มีเนื้อหาใน cache)").slice(0, 900));
+  if (config?.enabled && (config.adminChannelId || config.messageChannelId)) await sendConfiguredLog(message.guild, config.adminChannelId || config.messageChannelId, "🗑️ ลบข้อความ\nสมาชิก: " + message.author.tag + "\nห้อง: #" + (message.channel?.name || "unknown") + "\nข้อความ: " + String(message.content || "(ไม่มีเนื้อหาใน cache)").slice(0, 900));
 });
 client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
   if (!newMessage.guild || !newMessage.author || newMessage.author.bot || oldMessage.content === newMessage.content) return;
   recordAdminAuditEvent(newMessage.guild.id, { type: "chat", action: "แก้ไขข้อความ", memberId: newMessage.author.id, memberTag: newMessage.author.tag, channelId: newMessage.channel?.id || "", channelName: newMessage.channel?.name || "", details: "ก่อน: " + String(oldMessage.content || "").slice(0, 200) + " • หลัง: " + String(newMessage.content || "").slice(0, 200) });
   const config = readDashboardSettingsSafe().adminLogs?.[newMessage.guild.id];
-  if (config?.enabled && config.messageChannelId) await sendConfiguredLog(newMessage.guild, config.messageChannelId, "✏️ แก้ไขข้อความ\nสมาชิก: " + newMessage.author.tag + "\nห้อง: #" + (newMessage.channel?.name || "unknown") + "\nก่อน: " + String(oldMessage.content || "").slice(0, 450) + "\nหลัง: " + String(newMessage.content || "").slice(0, 450));
+  if (config?.enabled && (config.adminChannelId || config.messageChannelId)) await sendConfiguredLog(newMessage.guild, config.adminChannelId || config.messageChannelId, "✏️ แก้ไขข้อความ\nสมาชิก: " + newMessage.author.tag + "\nห้อง: #" + (newMessage.channel?.name || "unknown") + "\nก่อน: " + String(oldMessage.content || "").slice(0, 450) + "\nหลัง: " + String(newMessage.content || "").slice(0, 450));
 });
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
@@ -1134,8 +1134,8 @@ client.on(Events.GuildMemberAdd, async member => {
     details: "เข้าร่วม ON KING COMMUNITY"
   });
   const config = readDashboardSettingsSafe().adminLogs?.[member.guild.id];
-  if (config?.enabled && config.messageChannelId) {
-    await sendConfiguredLog(member.guild, config.messageChannelId,
+  if (config?.enabled && (config.memberChannelId || config.messageChannelId)) {
+    await sendConfiguredLog(member.guild, config.memberChannelId || config.messageChannelId,
       "🟢 สมาชิกเข้าร่วมเซิร์ฟเวอร์\nสมาชิก: " + member.user.tag + "\nID: " + member.id);
   }
 });
@@ -1147,8 +1147,8 @@ client.on(Events.GuildMemberRemove, async member => {
     details: "ออกจาก ON KING COMMUNITY"
   });
   const config = readDashboardSettingsSafe().adminLogs?.[member.guild.id];
-  if (config?.enabled && config.messageChannelId) {
-    await sendConfiguredLog(member.guild, config.messageChannelId,
+  if (config?.enabled && (config.memberChannelId || config.messageChannelId)) {
+    await sendConfiguredLog(member.guild, config.memberChannelId || config.messageChannelId,
       "🔴 สมาชิกออกจากเซิร์ฟเวอร์\nสมาชิก: " + (member.user?.tag || member.id) + "\nID: " + member.id);
   }
 });
@@ -1169,8 +1169,8 @@ client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
     details: changes.join(" • ")
   });
   const config = readDashboardSettingsSafe().adminLogs?.[newMember.guild.id];
-  if (config?.enabled && config.messageChannelId) {
-    sendConfiguredLog(newMember.guild, config.messageChannelId,
+  if (config?.enabled && (config.adminChannelId || config.messageChannelId)) {
+    sendConfiguredLog(newMember.guild, config.adminChannelId || config.messageChannelId,
       "🧾 มีการเปลี่ยนแปลงข้อมูลสมาชิก\nสมาชิก: " + newMember.user.tag + "\n" + changes.join("\n"));
   }
 });
@@ -1228,14 +1228,14 @@ client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
     });
     const memberRelatedActions = new Set([20, 22, 23, 24, 25, 26, 27, 72, 73]);
     const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
-    if (memberRelatedActions.has(Number(entry.action)) && config?.enabled && config.messageChannelId) {
+    if (memberRelatedActions.has(Number(entry.action)) && config?.enabled && (config.adminChannelId || config.messageChannelId)) {
       const label = "🛡️ ประวัติการดำเนินการกับสมาชิก";
       const lines = [label, "การกระทำ: " + action, "ผู้ดำเนินการ: " + executorTag,
         "สมาชิกเป้าหมาย: " + targetTag];
       if (entry.target?.id) lines.push("สมาชิก ID: " + entry.target.id);
       if (entry.reason) lines.push("เหตุผล: " + entry.reason);
       if (details) lines.push("รายละเอียด: " + details.slice(0, 700));
-      sendConfiguredLog(guild, config.messageChannelId, lines.join("\n"));
+      sendConfiguredLog(guild, config.adminChannelId || config.messageChannelId, lines.join("\n"));
     }
   } catch (error) { console.error("[ADMIN AUDIT] Audit-log event failed:", error.message); }
 });
