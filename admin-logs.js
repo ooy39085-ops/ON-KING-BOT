@@ -270,9 +270,15 @@ function createAdminLogs(client) {
     const targetName = entry.target?.tag || entry.target?.name || targetId || "ไม่ระบุเป้าหมาย";
     const timestamp = Number(entry.createdTimestamp) || Date.now();
     const reason = String(entry.reason || "").trim().slice(0, 300);
-    if (/^\d{15,25}$/.test(targetId)) {
+    recordActivity(guild.id, {
+      userId: executor.id, username: executor.tag || executor.username,
+      action: "ดำเนินการแอดมิน: " + label,
+      actorId: executor.id, actorName: executor.tag || executor.username,
+      timestamp, details: "เป้าหมาย: " + targetName + (reason ? " • เหตุผล: " + reason : "")
+    });
+    if (/^\d{15,25}$/.test(targetId) && targetId !== executor.id) {
       recordActivity(guild.id, {
-        userId: targetId, username: targetName, action: "แอดมิน: " + label,
+        userId: targetId, username: targetName, action: "ถูกดำเนินการโดยแอดมิน: " + label,
         actorId: executor.id, actorName: executor.tag || executor.username,
         timestamp, details: reason
       });
