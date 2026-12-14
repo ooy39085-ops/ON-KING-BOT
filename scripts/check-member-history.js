@@ -23,6 +23,18 @@ async function main() {
     });
     const recent = logs.getRecentActivity(guildId, userId, 10);
     assert.equal(recent.length, 1);
+    await logs.onAuditLogEntry({
+      action: require("discord.js").AuditLogEvent.MemberBanAdd,
+      executor: { id: "777777777777777777", tag: "Moderator#0001", username: "Moderator", bot: false },
+      targetId: userId,
+      target: { id: userId, tag: "Member#0001" },
+      createdTimestamp: Date.now(),
+      reason: "test moderation action"
+    }, { id: guildId, channels: { fetch: async () => null } });
+    const moderatorHistory = logs.getRecentActivity(guildId, "777777777777777777", 10);
+    const targetHistory = logs.getRecentActivity(guildId, userId, 10);
+    assert.equal(moderatorHistory[0].action, "ดำเนินการแอดมิน: แบนสมาชิก");
+    assert.equal(targetHistory[0].action, "ถูกดำเนินการโดยแอดมิน: แบนสมาชิก");
     assert.equal(recent[0].action, "ส่งข้อความ");
     assert.equal(recent[0].channelId, "333333333333333333");
     assert.equal(JSON.stringify(recent).includes("private message content"), false,
