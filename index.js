@@ -47,7 +47,7 @@ if (fs.existsSync(CONFIG_PATH)) {
 
 if (!token) throw new Error("ไม่พบ DISCORD_BOT_TOKEN ใน Environment ของ Enzonic");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildModeration, GatewayIntentBits.MessageContent]
 });
 const arthurAI = createArthurAI();
 const arthurSecurity = createArthurSecurity(client);
@@ -247,8 +247,7 @@ function getSweetMatchDashboardConfig(guildId) {
 }
 
 async function configureSweetMatchDashboard(guildId, panelChannelId, categoryChannelId) {
-  const guild = client.guilds.cache.get(String(guildId));
-  if (!guild) throw new Error("ไม่พบเซิร์ฟเวอร์ Discord");
+  const guild = client.guilds.cache.get(String(guildId));  if (!guild) throw new Error("ไม่พบเซิร์ฟเวอร์ Discord");
   const panelChannel = await guild.channels.fetch(String(panelChannelId || "")).catch(() => null);
   const category = await guild.channels.fetch(String(categoryChannelId || "")).catch(() => null);
   if (!panelChannel || panelChannel.type !== ChannelType.GuildText) throw new Error("กรุณาเลือกห้องข้อความสำหรับแผง Sweet Match");
@@ -497,8 +496,7 @@ async function beginSearch(interaction, selection) {
     await entry.interaction.editReply({
       content: "🔎 กำลังค้นหาคู่ที่ตรงกันทั้งสองฝ่าย... เหลือเวลา " + minutes + ":" + String(seconds).padStart(2, "0") + " นาที",
       components: cancelRow()
-    }).catch(() => {});
-  }, 10000);
+    }).catch(() => {});  }, 10000);
 
   await tryMatch(guild, entry);
 }
@@ -513,6 +511,16 @@ const commands = [
   new SlashCommandBuilder()
     .setName("ping")
     .setDescription("ตรวจสอบว่า ON KING BOT ทำงานปกติหรือไม่")
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("check")
+    .setNameLocalizations({ th: "เช็ค" })
+    .setDescription("ตรวจสอบประวัติกิจกรรมย้อนหลัง 90 วันของสมาชิก")
+    .addUserOption(option => option
+      .setName("member")
+      .setNameLocalizations({ th: "สมาชิก" })
+      .setDescription("เลือกสมาชิกที่ต้องการตรวจสอบ")
+      .setRequired(true))
     .toJSON(),
   new SlashCommandBuilder()
     .setName("voice-room")
@@ -733,6 +741,7 @@ client.on(Events.GuildCreate, async (guild) => {
 });
 
 client.on(Events.GuildMemberAdd, async (member) => {
+  adminLogs.onMemberJoin(member).catch(error => console.error("[ON KING MEMBER HISTORY] Join log failed:", error.message));
   await sendMemberBatch(member.guild.id, [member]);
 });
 
@@ -746,9 +755,9 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
 });
 
 client.on(Events.GuildMemberRemove, async (member) => {
+  adminLogs.onMemberLeave(member).catch(error => console.error("[ON KING MEMBER HISTORY] Leave log failed:", error.message));
   const queued = await removeFromQueue(member.guild.id, member.id);
-  if (queued) {
-    await queued.interaction.editReply({
+  if (queued) {    await queued.interaction.editReply({
       content: "การค้นหาถูกยกเลิก เพราะสมาชิกออกจากเซิร์ฟเวอร์ครับ",
       components: []
     }).catch(() => {});
@@ -811,11 +820,45 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
         return;
       }
-      if (interaction.commandName === "ping") {
-        const latency = Math.round(client.ws.ping);
-        await interaction.reply(
-          `🏓 Pong! ON KING BOT ทำงานปกติ\nWebSocket Latency: ${latency} ms`
+      if (interaction.commandName === "check" || interaction.commandName === "เช็ค") {
+        const isOwner = interaction.guild?.ownerId === interaction.user.id;
+        const permissions = interaction.memberPermissions;
+        const isStaff = isOwner || Boolean(
+          permissions?.has(PermissionFlagsBits.Administrator) ||
+          permissions?.has(PermissionFlagsBits.ManageGuild) ||
+          permissions?.has(PermissionFlagsBits.ManageMessages) ||
+          permissions?.has(PermissionFlagsBits.ModerateMembers)
         );
+        if (!isStaff) {
+          await interaction.reply({ content: "คำสั่งนี้สำหรับ Owner, Admin และ Moderator ที่มีสิทธิ์ดูแลสมาชิกเท่านั้นครับ", ephemeral: true });
+          return;
+        }
+        const selectedUser = interaction.options.getUser("member", true);
+        const records = adminLogs.getRecentActivity(interaction.guildId, selectedUser.id, 10);
+        if (!records.length) {
+          await interaction.reply({
+            content: "ไม่พบประวัติกิจกรรมของ <@" + selectedUser.id + "> ในช่วง 90 วันที่ผ่านมา หรือสมาชิกยังไม่มีกิจกรรมที่ระบบบันทึกไว้ครับ",
+            ephemeral: true
+          });
+          return;
+        }
+        const lines = records.map((item, index) => {
+          const when = new Intl.DateTimeFormat("th-TH", {
+            timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium", hour12: false
+          }).format(new Date(item.timestamp));
+          const channel = item.channelId ? " • <#" + item.channelId + ">" : "";
+          const actor = item.actorId && item.actorId !== item.userId ? " • โดย <@" + item.actorId + ">" : "";
+          const details = item.details ? " • " + item.details : "";
+          return "**" + (index + 1) + ". " + item.action + "**\n" + when + channel + actor + details;
+        });
+        const embed = new EmbedBuilder()
+          .setColor(0xD4AF37)
+          .setTitle("📋 ON KING • ประวัติกิจกรรมสมาชิก")
+          .setDescription("สมาชิก: <@" + selectedUser.id + ">\nแสดง 10 รายการล่าสุด จากประวัติย้อนหลัง 90 วัน\n\n" + lines.join("\n\n").slice(0, 3900))
+          .setThumbnail(selectedUser.displayAvatarURL({ size: 128 }))
+          .setFooter({ text: "ON KING COMMUNITY • เวลาไทย (UTC+7)" })
+          .setTimestamp();
+        await interaction.reply({ embeds: [embed], ephemeral: true });
         return;
       }
 
@@ -997,8 +1040,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
       await interaction.update({
-        content: "เลือกเพศของตัวเองและเพศที่ต้องการพบให้ครบทั้งสองรายการครับ",
-        components: selectionComponents(ownerId, selection)
+        content: "เลือกเพศของตัวเองและเพศที่ต้องการพบให้ครบทั้งสองรายการครับ",        components: selectionComponents(ownerId, selection)
       });
     }
   } catch (error) {
@@ -1062,8 +1104,12 @@ client.on(Events.ChannelDelete, (channel) => {
 
 client.on(Events.MessageDelete, message => adminLogs.onMessageDelete(message));
 client.on(Events.MessageUpdate, (oldMessage, newMessage) => adminLogs.onMessageUpdate(oldMessage, newMessage));
+client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
+  adminLogs.onAuditLogEntry(entry, guild).catch(error => console.error("[ON KING ADMIN ACTIVITY] Audit log failed:", error.message));
+});
 
 client.on(Events.MessageCreate, async (message) => {
+  adminLogs.onMessageCreate(message).catch(error => console.error("[ON KING MEMBER HISTORY] Message log failed:", error.message));
   let blockedBySecurity = false;
   try {
     blockedBySecurity = await onKingSecurity.inspectMessage(message);
