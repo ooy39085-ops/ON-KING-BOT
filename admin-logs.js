@@ -150,54 +150,92 @@ function createAdminLogs(client) {
 
   async function onMemberJoin(member) {
     if (!member?.guild || !member.user || member.user.bot) return;
+    const timestamp = Date.now();
+    const username = member.displayName || member.user.tag || member.user.username;
     recordActivity(member.guild.id, {
-      userId: member.id, username: member.displayName || member.user.tag,
-      action: "เข้าร่วมเซิร์ฟเวอร์"
+      userId: member.id, username, action: "เข้าร่วมเซิร์ฟเวอร์", timestamp
     });
+    await send(member.guild, "voice", [
+      "🟢 **ON KING MEMBER HISTORY**",
+      "สมาชิก: <@" + member.id + "> (" + username + ")",
+      "เหตุการณ์: เข้าร่วมเซิร์ฟเวอร์",
+      "เวลา: " + formatThaiTime(timestamp)
+    ].join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Join log failed:", error.message));
   }
 
   async function onMemberLeave(member) {
     if (!member?.guild || !member.user || member.user.bot) return;
+    const timestamp = Date.now();
+    const username = member.displayName || member.user.tag || member.user.username;
     recordActivity(member.guild.id, {
-      userId: member.id, username: member.displayName || member.user.tag,
-      action: "ออกจากเซิร์ฟเวอร์"
+      userId: member.id, username, action: "ออกจากเซิร์ฟเวอร์", timestamp
     });
+    await send(member.guild, "voice", [
+      "🔴 **ON KING MEMBER HISTORY**",
+      "สมาชิก: <@" + member.id + "> (" + username + ")",
+      "เหตุการณ์: ออกจากเซิร์ฟเวอร์",
+      "เวลา: " + formatThaiTime(timestamp)
+    ].join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Leave log failed:", error.message));
   }
 
   async function onVoiceStateUpdate(oldState, newState) {
-    if (oldState.channelId === newState.channelId) return;
     const member = newState.member || oldState.member;
-    if (!member || member.user.bot) return;
-    let action;
-    if (!oldState.channelId && newState.channelId) action = "เข้าห้องเสียง";
-    else if (oldState.channelId && !newState.channelId) action = "ออกจากห้องเสียง";
-    else action = "ย้ายห้องเสียง";
-    let executor = null;
-    if (oldState.channelId && !newState.channelId) {
-      executor = await findExecutor(newState.guild, AuditLogEvent.MemberDisconnect, member.id, oldState.channelId);
-    } else if (oldState.channelId && newState.channelId) {
-      executor = await findExecutor(newState.guild, AuditLogEvent.MemberMove, member.id, newState.channelId);
+    const guild = newState.guild || oldState.guild || member?.guild;
+    if (!guild || !member || member.user?.bot) return;
+
+    const events = [];
+    if (oldState.channelId !== newState.channelId) {
+      let action;
+      if (!oldState.channelId && newState.channelId) action = "เข้าห้องเสียง";
+      else if (oldState.channelId && !newState.channelId) action = "ออกจากห้องเสียง";
+      else action = "ย้ายห้องเสียง";
+      let executor = null;
+      if (oldState.channelId && !newState.channelId) {
+        executor = await findExecutor(guild, AuditLogEvent.MemberDisconnect, member.id, oldState.channelId);
+      } else if (oldState.channelId && newState.channelId) {
+        executor = await findExecutor(guild, AuditLogEvent.MemberMove, member.id, newState.channelId);
+      }
+      const from = oldState.channelId ? "<#" + oldState.channelId + ">" : "—";
+      const to = newState.channelId ? "<#" + newState.channelId + ">" : "—";
+      const actor = executor ? "<@" + executor.id + "> (" + executor.tag + ")" : "<@" + member.id + "> (" + member.user.tag + ")";
+      const actorLabel = executor ? "ผู้ดำเนินการ" : "สมาชิกที่เปลี่ยนสถานะ / ผู้ดำเนินการไม่พบ";
+      events.push({ action, details: "จาก " + from + " ไปยัง " + to, extra: [
+        "จาก: " + from, "ไปยัง: " + to, actorLabel + ": " + actor
+      ] });
     }
+
+    const voiceFlags = [
+      ["selfMute", "ปิดไมค์ด้วยตนเอง", "เปิดไมค์ด้วยตนเอง"],
+      ["serverMute", "แอดมินปิดไมค์", "แอดมินเปิดไมค์"],
+      ["selfDeaf", "ปิดเสียงด้วยตนเอง", "เปิดเสียงด้วยตนเอง"],
+      ["serverDeaf", "แอดมินปิดเสียง", "แอดมินเปิดเสียง"]
+    ];
+    for (const [key, onLabel, offLabel] of voiceFlags) {
+      if (Boolean(oldState[key]) !== Boolean(newState[key])) {
+        events.push({
+          action: newState[key] ? onLabel : offLabel,
+          details: "ห้องเสียง: " + (newState.channelId ? "<#" + newState.channelId + ">" : "ไม่ได้อยู่ในห้องเสียง")
+        });
+      }
+    }
+    if (!events.length) return;
+
     const timestamp = Date.now();
-    const actor = executor ? "<@" + executor.id + "> (" + executor.tag + ")" : "<@" + member.id + "> (" + member.user.tag + ")";
-    const from = oldState.channelId ? "<#" + oldState.channelId + ">" : "—";
-    const to = newState.channelId ? "<#" + newState.channelId + ">" : "—";
-    recordActivity(newState.guild.id, {
-      userId: member.id, username: member.displayName || member.user.tag,
-      action, channelId: newState.channelId || oldState.channelId,
-      actorId: executor?.id || member.id, actorName: executor?.tag || member.user.tag, timestamp,
-      details: "จาก " + from + " ไปยัง " + to
-    });
-    const actorLabel = executor ? "ผู้ดำเนินการ" : "สมาชิกที่เปลี่ยนสถานะ / ผู้ดำเนินการไม่พบ";
-    await send(newState.guild, "voice", [
+    const username = member.displayName || member.user.tag || member.user.username;
+    for (const event of events) {
+      recordActivity(guild.id, {
+        userId: member.id, username, action: event.action,
+        channelId: newState.channelId || oldState.channelId,
+        actorId: member.id, actorName: member.user.tag, timestamp,
+        details: event.details
+      });
+    }
+    await send(guild, "voice", [
       "🔊 **ON KING MEMBER HISTORY**",
-      "สมาชิก: <@" + member.id + "> (" + member.user.tag + ")",
-      "เหตุการณ์: " + action,
-      "จาก: " + from,
-      "ไปยัง: " + to,
-      actorLabel + ": " + actor,
+      "สมาชิก: <@" + member.id + "> (" + username + ")",
+      ...events.flatMap(event => ["เหตุการณ์: " + event.action, ...(event.extra || []), event.details || ""]),
       "เวลา: " + formatThaiTime(timestamp)
-    ].join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Voice log failed:", error.message));
+    ].filter(Boolean).join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Voice log failed:", error.message));
   }
 
   async function onMessageDelete(message) {
