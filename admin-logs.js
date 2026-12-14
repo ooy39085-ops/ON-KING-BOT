@@ -3,24 +3,27 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { AuditLogEvent } = require("discord.js");
 
-const FILE = path.join(process.cwd(), "onking-admin-logs.json");
+const CONFIG_FILE = path.join(process.cwd(), "onking-admin-logs.json");
+const ACTIVITY_FILE = path.join(process.cwd(), "onking-member-activity.json");
+const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_ACTIVITY_RECORDS = 100000;
 
-function readStore() {
+function readJson(file) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(FILE, "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
   } catch (error) {
-    if (error.code !== "ENOENT") console.error("[ON KING ADMIN LOGS] อ่าน config ไม่สำเร็จ:", error.message);
+    if (error.code !== "ENOENT") console.error("[ON KING ADMIN LOGS] อ่านไฟล์ไม่สำเร็จ:", error.message);
     return {};
   }
 }
-function writeStore(data) {
-  const temp = FILE + ".tmp";
+function writeJson(file, data) {
+  const temp = file + ".tmp";
   fs.writeFileSync(temp, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600 });
-  fs.renameSync(temp, FILE);
+  fs.renameSync(temp, file);
 }
 function getConfig(guildId) {
-  const value = readStore()[String(guildId)] || {};
+  const value = readJson(CONFIG_FILE)[String(guildId)] || {};
   return {
     enabled: value.enabled !== false,
     voiceChannelId: typeof value.voiceChannelId === "string" ? value.voiceChannelId : "",
@@ -30,7 +33,7 @@ function getConfig(guildId) {
 function setConfig(guildId, patch) {
   const id = String(guildId || "");
   if (!/^\d{15,25}$/.test(id)) throw new Error("Invalid Discord guild ID");
-  const all = readStore();
+  const all = readJson(CONFIG_FILE);
   const previous = getConfig(id);
   const next = {
     enabled: typeof patch.enabled === "boolean" ? patch.enabled : previous.enabled,
@@ -41,15 +44,60 @@ function setConfig(guildId, patch) {
     if (next[key] && !/^\d{15,25}$/.test(next[key])) throw new Error("Invalid log channel ID");
   }
   all[id] = next;
-  writeStore(all);
+  writeJson(CONFIG_FILE, all);
   return getConfig(id);
 }
 
+function formatThaiTime(value) {
+  return new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
+    dateStyle: "short",
+    timeStyle: "medium",
+    hour12: false
+  }).format(new Date(value));
+}
+
 function createAdminLogs(client) {
+  function pruneActivity(store, now = Date.now()) {
+    const cutoff = now - RETENTION_MS;
+    store.records = (Array.isArray(store.records) ? store.records : [])
+      .filter(item => item && Number.isFinite(Number(item.timestamp)) && Number(item.timestamp) >= cutoff)
+      .slice(-MAX_ACTIVITY_RECORDS);
+  }
+
+  function recordActivity(guildId, entry) {
+    const store = readJson(ACTIVITY_FILE);
+    if (!Array.isArray(store.records)) store.records = [];
+    const timestamp = Number(entry.timestamp) || Date.now();
+    store.records.push({
+      guildId: String(guildId),
+      userId: String(entry.userId || ""),
+      username: String(entry.username || "ไม่ทราบชื่อ").slice(0, 100),
+      action: String(entry.action || "กิจกรรม").slice(0, 100),
+      channelId: String(entry.channelId || ""),
+      actorId: String(entry.actorId || ""),
+      actorName: String(entry.actorName || "").slice(0, 100),
+      timestamp,
+      details: String(entry.details || "").slice(0, 300)
+    });
+    pruneActivity(store, timestamp);
+    writeJson(ACTIVITY_FILE, store);
+  }
+
+  function getRecentActivity(guildId, userId, limit = 10) {
+    const store = readJson(ACTIVITY_FILE);
+    pruneActivity(store);
+    return store.records
+      .filter(item => item.guildId === String(guildId) && item.userId === String(userId))
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, Math.max(1, Math.min(20, Number(limit) || 10)));
+  }
+
   async function send(guild, kind, content) {
     const config = getConfig(guild.id);
     if (!config.enabled) return false;
-    const channelId = kind === "voice" ? config.voiceChannelId : config.messageChannelId;
+    // voiceChannelId is the existing member-history room; messageChannelId is the admin-activity room.
+    const channelId = kind === "admin" ? config.messageChannelId : config.voiceChannelId;
     if (!channelId) return false;
     const channel = await guild.channels.fetch(channelId).catch(() => null);
     if (!channel || ![0, 5].includes(channel.type) || typeof channel.send !== "function") return false;
@@ -80,8 +128,6 @@ function createAdminLogs(client) {
         if (String(item.targetId || item.target?.id || "") !== String(targetId)) return false;
         const age = now - Number(item.createdTimestamp || 0);
         if (!Number.isFinite(age) || age < 0 || age > 12000) return false;
-        // Require an exact channel match before attributing an action to a moderator.
-        // If Discord omits channel metadata, report the executor as unknown rather than guessing.
         if (channelId && String(item.extra?.channel?.id || "") !== String(channelId)) return false;
         return true;
       });
@@ -89,6 +135,32 @@ function createAdminLogs(client) {
     } catch {
       return null;
     }
+  }
+
+  async function onMessageCreate(message) {
+    if (!message?.guild || !message.author || message.author.bot || message.webhookId) return;
+    recordActivity(message.guild.id, {
+      userId: message.author.id,
+      username: message.member?.displayName || message.author.tag || message.author.username,
+      action: "ส่งข้อความ",
+      channelId: message.channelId
+    });
+  }
+
+  async function onMemberJoin(member) {
+    if (!member?.guild || !member.user || member.user.bot) return;
+    recordActivity(member.guild.id, {
+      userId: member.id, username: member.displayName || member.user.tag,
+      action: "เข้าร่วมเซิร์ฟเวอร์"
+    });
+  }
+
+  async function onMemberLeave(member) {
+    if (!member?.guild || !member.user || member.user.bot) return;
+    recordActivity(member.guild.id, {
+      userId: member.id, username: member.displayName || member.user.tag,
+      action: "ออกจากเซิร์ฟเวอร์"
+    });
   }
 
   async function onVoiceStateUpdate(oldState, newState) {
@@ -105,18 +177,25 @@ function createAdminLogs(client) {
     } else if (oldState.channelId && newState.channelId) {
       executor = await findExecutor(newState.guild, AuditLogEvent.MemberMove, member.id, newState.channelId);
     }
+    const timestamp = Date.now();
     const actor = executor ? "<@" + executor.id + "> (" + executor.tag + ")" : "<@" + member.id + "> (" + member.user.tag + ")";
     const from = oldState.channelId ? "<#" + oldState.channelId + ">" : "—";
     const to = newState.channelId ? "<#" + newState.channelId + ">" : "—";
+    recordActivity(newState.guild.id, {
+      userId: member.id, username: member.displayName || member.user.tag,
+      action, channelId: newState.channelId || oldState.channelId,
+      actorId: executor?.id || member.id, actorName: executor?.tag || member.user.tag, timestamp,
+      details: "จาก " + from + " ไปยัง " + to
+    });
     const actorLabel = executor ? "ผู้ดำเนินการ" : "สมาชิกที่เปลี่ยนสถานะ / ผู้ดำเนินการไม่พบ";
     await send(newState.guild, "voice", [
-      "🔊 **ON KING VOICE LOG**",
+      "🔊 **ON KING MEMBER HISTORY**",
       "สมาชิก: <@" + member.id + "> (" + member.user.tag + ")",
       "เหตุการณ์: " + action,
       "จาก: " + from,
       "ไปยัง: " + to,
       actorLabel + ": " + actor,
-      "เวลา: " + new Date().toISOString()
+      "เวลา: " + formatThaiTime(timestamp)
     ].join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Voice log failed:", error.message));
   }
 
@@ -125,13 +204,19 @@ function createAdminLogs(client) {
     const executor = await findExecutor(message.guild, AuditLogEvent.MessageDelete, message.author.id, message.channelId);
     const actor = executor ? "<@" + executor.id + "> (" + executor.tag + ")" : "ไม่สามารถระบุผู้ลบจาก Audit Log ได้";
     const content = String(message.content || "").trim().slice(0, 500) || "[ไม่มีเนื้อหาข้อความ]";
-    await send(message.guild, "message", [
-      "🗑️ **ON KING CHAT LOG • MESSAGE DELETE**",
+    const timestamp = Date.now();
+    recordActivity(message.guild.id, {
+      userId: message.author.id, username: message.member?.displayName || message.author.tag,
+      action: "ข้อความถูกลบ", channelId: message.channelId,
+      actorId: executor?.id || "", actorName: executor?.tag || "", timestamp
+    });
+    await send(message.guild, "voice", [
+      "🗑️ **ON KING MEMBER HISTORY • MESSAGE DELETE**",
       "เจ้าของข้อความ: <@" + message.author.id + "> (" + message.author.tag + ")",
       "ห้อง: <#" + message.channelId + ">",
       "ผู้ลบ: " + actor,
       "เนื้อหา: " + content,
-      "เวลา: " + new Date().toISOString()
+      "เวลา: " + formatThaiTime(timestamp)
     ].join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Delete log failed:", error.message));
   }
 
@@ -140,17 +225,72 @@ function createAdminLogs(client) {
     if (String(oldMessage.content || "") === String(newMessage.content || "")) return;
     const before = String(oldMessage.content || "[ไม่พบข้อความเดิม]").slice(0, 450);
     const after = String(newMessage.content || "[ข้อความว่าง]").slice(0, 450);
-    await send(newMessage.guild, "message", [
-      "✏️ **ON KING CHAT LOG • MESSAGE EDIT**",
+    const timestamp = Date.now();
+    recordActivity(newMessage.guild.id, {
+      userId: newMessage.author.id, username: newMessage.member?.displayName || newMessage.author.tag,
+      action: "แก้ไขข้อความ", channelId: newMessage.channelId, timestamp
+    });
+    await send(newMessage.guild, "voice", [
+      "✏️ **ON KING MEMBER HISTORY • MESSAGE EDIT**",
       "สมาชิก: <@" + newMessage.author.id + "> (" + newMessage.author.tag + ")",
       "ห้อง: <#" + newMessage.channelId + ">",
       "ก่อนแก้ไข: " + before,
       "หลังแก้ไข: " + after,
-      "เวลา: " + new Date().toISOString()
+      "เวลา: " + formatThaiTime(timestamp)
     ].join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Edit log failed:", error.message));
   }
 
-  return { onVoiceStateUpdate, onMessageDelete, onMessageUpdate, getConfig, setConfig };
+  const actionLabels = new Map([
+    [AuditLogEvent.MemberKick, "เตะสมาชิกออกจากเซิร์ฟเวอร์"],
+    [AuditLogEvent.MemberBanAdd, "แบนสมาชิก"],
+    [AuditLogEvent.MemberBanRemove, "ปลดแบนสมาชิก"],
+    [AuditLogEvent.MemberUpdate, "แก้ไขข้อมูลสมาชิก"],
+    [AuditLogEvent.MemberRoleUpdate, "เพิ่มหรือนำยศสมาชิกออก"],
+    [AuditLogEvent.MemberDisconnect, "ตัดสมาชิกออกจากห้องเสียง"],
+    [AuditLogEvent.MemberMove, "ย้ายสมาชิกระหว่างห้องเสียง"],
+    [AuditLogEvent.ChannelCreate, "สร้างห้อง"],
+    [AuditLogEvent.ChannelDelete, "ลบห้อง"],
+    [AuditLogEvent.ChannelUpdate, "แก้ไขห้อง"],
+    [AuditLogEvent.RoleCreate, "สร้างยศ"],
+    [AuditLogEvent.RoleDelete, "ลบยศ"],
+    [AuditLogEvent.RoleUpdate, "แก้ไขยศ"],
+    [AuditLogEvent.MemberPrune, "นำสมาชิกที่ไม่เคลื่อนไหวออก"],
+    [AuditLogEvent.MemberMute, "ปิดไมค์สมาชิก"],
+    [AuditLogEvent.MemberDeafen, "ปิดเสียงสมาชิก"],
+    [AuditLogEvent.MessageBulkDelete, "ลบข้อความหลายรายการ"]
+  ]);
+
+  async function onAuditLogEntry(entry, guild) {
+    if (!guild || !entry) return;
+    const executor = entry.executor;
+    if (!executor || executor.bot || executor.id === client.user?.id) return;
+    const label = actionLabels.get(entry.action) || ("ดำเนินการ Audit Log ประเภท " + String(entry.action));
+    const targetId = String(entry.targetId || entry.target?.id || "");
+    const targetName = entry.target?.tag || entry.target?.name || targetId || "ไม่ระบุเป้าหมาย";
+    const timestamp = Number(entry.createdTimestamp) || Date.now();
+    const reason = String(entry.reason || "").trim().slice(0, 300);
+    if (/^\d{15,25}$/.test(targetId)) {
+      recordActivity(guild.id, {
+        userId: targetId, username: targetName, action: "แอดมิน: " + label,
+        actorId: executor.id, actorName: executor.tag || executor.username,
+        timestamp, details: reason
+      });
+    }
+    await send(guild, "admin", [
+      "👑 **ON KING ADMIN ACTIVITY**",
+      "ผู้ดำเนินการ: <@" + executor.id + "> (" + (executor.tag || executor.username) + ")",
+      "การดำเนินการ: " + label,
+      "เป้าหมาย: " + (targetId ? "<@" + targetId + "> (" + targetName + ")" : targetName),
+      "เหตุผล: " + (reason || "ไม่ได้ระบุ"),
+      "เวลา: " + formatThaiTime(timestamp)
+    ].join("\n")).catch(error => console.error("[ON KING ADMIN LOGS] Admin audit log failed:", error.message));
+  }
+
+  return {
+    onMessageCreate, onMemberJoin, onMemberLeave, onVoiceStateUpdate,
+    onMessageDelete, onMessageUpdate, onAuditLogEntry,
+    getRecentActivity, getConfig, setConfig
+  };
 }
 
 module.exports = { createAdminLogs, getConfig, setConfig };
