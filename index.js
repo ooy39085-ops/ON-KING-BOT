@@ -21,6 +21,7 @@ const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-pres
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
+const { createArthurImage } = require("./arthur-image");
 const { recordAdminAuditEvent } = require("./admin-audit");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
@@ -47,7 +48,9 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration]
 });
 const arthurAI = createArthurAI();
+const arthurImage = createArthurImage();
 client.arthurAI = arthurAI;
+client.arthurImage = arthurImage;
 client.cupid = cupid;
 
 function saveSweetSettings() {
@@ -532,6 +535,7 @@ const commands = [
     )
     .toJSON(),
   ...cupid.commands,
+  ...arthurImage.commands,
 ];
 
 const rest = new REST({ version: "10" }).setToken(token);
@@ -741,6 +745,7 @@ client.on(Events.GuildMemberRemove, async (member) => {
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
     if (await cupid.handle(interaction)) return;
+    if (await arthurImage.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
       if (interaction.commandName === "set-airoom") {
