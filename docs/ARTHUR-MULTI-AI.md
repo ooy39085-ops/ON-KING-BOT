@@ -25,6 +25,7 @@
 
 ## Memory and privacy
 - Memory is isolated by Discord user ID and stored in separate runtime JSON files.
+- Chat prompts are sent to the selected external AI provider for inference. The OpenRouter free router can select different model publishers; members should not send passwords, API keys, government IDs, financial details, or other sensitive personal information. Clearing local memory does not erase provider-side request logs.
 - A member can clear their own transcript by typing ล้างความจำ in the configured Arthur channel.
 - No member can read another member's history through Discord commands.
 - Keep runtime memory files out of Git and preserve them during host updates.
