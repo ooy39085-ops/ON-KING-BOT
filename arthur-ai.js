@@ -1,6 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
+const { createArthurMultiAI } = require("./arthur-multi-ai");
 
 const DATA_PATH = path.join(process.cwd(), "on-king-arthur-data.json");
 const MAX_DISCORD_MESSAGE = 1900;
@@ -55,8 +56,9 @@ function splitMessage(text) {
 
 function createArthurAI(options = {}) {
   const configuredChannelId = String(options.channelId || process.env.ARTHUR_CHANNEL_ID || "").trim();
-  const apiKey = String(options.apiKey || process.env.GEMINI_API_KEY || "").trim();
-  const model = String(options.model || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+  const multiAI = createArthurMultiAI(options);
+  const model = "ARTHUR FREE MULTI-AI";
+  const MEMORY_DIR = path.join(process.cwd(), "on-king-arthur-memory");
   const concurrency = Math.max(1, Math.min(5, Number(options.concurrency || process.env.ARTHUR_MAX_CONCURRENT || 2)));
   const maxQueue = Math.max(10, Number(options.maxQueue || process.env.ARTHUR_MAX_QUEUE || 100));
   // 0 or unset means no application-level daily limit; provider quotas still apply.
@@ -88,8 +90,39 @@ function createArthurAI(options = {}) {
   }
 
   function getHistory(userId) {
-    if (!histories.has(userId)) histories.set(userId, []);
+    if (!histories.has(userId)) {
+      let saved = [];
+      if (/^\d{15,25}$/.test(String(userId))) {
+        try {
+          const filePath = path.join(MEMORY_DIR, String(userId) + ".json");
+          const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+          if (Array.isArray(parsed)) {
+            saved = parsed.filter(item => item && ["user", "assistant"].includes(item.role) && typeof item.content === "string").slice(-maxHistory * 2);
+          }
+        } catch (error) {
+          if (error.code !== "ENOENT") console.error("[ARTHUR] อ่านความจำสมาชิกไม่สำเร็จ:", error.message);
+        }
+      }
+      histories.set(userId, saved);
+    }
     return histories.get(userId);
+  }
+
+  function persistHistory(userId, history) {
+    if (!/^\d{15,25}$/.test(String(userId))) throw new Error("Invalid Discord user ID");
+    fs.mkdirSync(MEMORY_DIR, { recursive: true, mode: 0o700 });
+    const filePath = path.join(MEMORY_DIR, String(userId) + ".json");
+    const tempPath = filePath + ".tmp";
+    fs.writeFileSync(tempPath, JSON.stringify(history), { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tempPath, filePath);
+  }
+
+  function clearHistory(userId) {
+    histories.delete(userId);
+    if (!/^\d{15,25}$/.test(String(userId))) return;
+    const filePath = path.join(MEMORY_DIR, String(userId) + ".json");
+    try { fs.rmSync(filePath, { force: true }); }
+    catch (error) { console.error("[ARTHUR] ลบความจำสมาชิกไม่สำเร็จ:", error.message); }
   }
 
   function consumeQuota(userId) {
@@ -109,38 +142,23 @@ function createArthurAI(options = {}) {
     return null;
   }
 
-  async function callGemini(userId, userText) {
+  async function callMultiAI(userId, userText) {
     const history = getHistory(userId);
-    const contents = [...history, { role: "user", parts: [{ text: userText }] }];
-    const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(model) + ":generateContent";
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION + " The member's chosen name for you in this conversation is " + getNickname(userId) + "." }]
-        },
-        contents,
-        generationConfig: { maxOutputTokens: 600 }
-      }),
-      signal: AbortSignal.timeout(45000)
+    const result = await multiAI.generate({
+      history,
+      userText,
+      systemInstruction: SYSTEM_INSTRUCTION +
+        " The member's chosen name for you in this conversation is " + getNickname(userId) + "."
     });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error("Gemini API returned " + response.status);
-      error.status = response.status;
-      error.apiMessage = result && result.error ? result.error.message || "" : "";
-      throw error;
-    }
-    const answer = ((result.candidates || [])[0]?.content?.parts || [])
-      .map(part => part.text || "").join("").trim();
-    if (!answer) throw new Error("Gemini returned an empty response");
+    const answer = String(result?.answer || "").trim();
+    if (!answer) throw new Error("All free AI providers returned an empty response");
     history.push(
-      { role: "user", parts: [{ text: userText }] },
-      { role: "model", parts: [{ text: answer }] }
+      { role: "user", content: userText },
+      { role: "assistant", content: answer }
     );
     while (history.length > maxHistory * 2) history.shift();
+    try { persistHistory(userId, history); }
+    catch (error) { console.error("[ARTHUR] บันทึกความจำไม่สำเร็จ:", error.message); }
     return answer;
   }
 
@@ -167,7 +185,7 @@ function createArthurAI(options = {}) {
         await sendReply(message, "ระบบบันทึกข้อมูลชั่วคราวมีปัญหา จึงขอพักการตอบไว้ก่อนเพื่อป้องกันโควตาคลาดเคลื่อนครับ");
         return;
       }
-      const answer = await callGemini(userId, item.text);
+      const answer = await callMultiAI(userId, item.text);
       await sendReply(message, answer);
       if (daily.total >= globalDailyLimit && !daily.limitNotified) {
         daily.limitNotified = true;
@@ -230,6 +248,16 @@ function createArthurAI(options = {}) {
 
     if (!channelId || message.channelId !== channelId) return false;
 
+    if (/^(?:ล้างความจำ|รีเซ็ตความจำ|ลบประวัติการคุย)$/i.test(raw)) {
+      try {
+        clearHistory(message.author.id);
+        await sendReply(message, "ล้างความจำและประวัติการสนทนาของคุณเรียบร้อยแล้วครับ");
+      } catch (error) {
+        await sendReply(message, "ล้างความจำไม่สำเร็จครับ กรุณาลองใหม่อีกครั้ง");
+      }
+      return true;
+    }
+
     const setName = raw.match(/^(?:ตั้งชื่อ(?:อาเธอร์|AI)?(?:ของฉัน)?|เปลี่ยนชื่อ(?:อาเธอร์|AI)?)(?:\s+เป็น)?\s+(.+)$/i);
     if (setName) {
       const nickname = cleanNickname(setName[1]);
@@ -273,8 +301,8 @@ function createArthurAI(options = {}) {
     }
     lastRequestAt.set(message.author.id, now);
 
-    if (!apiKey) {
-      await sendReply(message, "ระบบ AI ยังไม่ได้ตั้งค่า API Key ครับ แอดมินต้องเพิ่ม GEMINI_API_KEY ใน Environment ก่อน");
+    if (!multiAI.hasProvider()) {
+      await sendReply(message, "ระบบ AI ฟรีของ Arthur ยังไม่ได้เชื่อมต่อครับ แอดมินต้องตั้งค่า OPENROUTER_API_KEY หรือเปิดใช้งาน Cloudflare Workers AI แผนฟรีก่อน");
       return true;
     }
     if (queue.length >= maxQueue) {
@@ -309,10 +337,11 @@ function createArthurAI(options = {}) {
     setChannel,
     getStatus() {
       return {
-        configured: Boolean(channelId && apiKey),
+        configured: Boolean(channelId && multiAI.hasProvider()),
         channelConfigured: Boolean(channelId),
-        apiKeyConfigured: Boolean(apiKey),
+        apiKeyConfigured: multiAI.hasProvider(),
         model,
+        multiAI: multiAI.getStatus(),
         concurrency,
         queueLimit: maxQueue,
         userDailyLimit,

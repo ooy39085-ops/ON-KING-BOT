@@ -36,6 +36,9 @@ Set credentials as environment variables in the host; never place their values i
 
 - `DISCORD_BOT_TOKEN`
 - `DISCORD_SYNC_SECRET`
+- `OPENROUTER_API_KEY` (required primary free-only chat provider using the OpenRouter free router)
+- `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (optional Workers AI provider)
+- `ARTHUR_CLOUDFLARE_FREE_PLAN_CONFIRMED=YES` (required safety switch; set only after confirming the Cloudflare account is on Workers Free, not Workers Paid)
 - `SUPABASE_URL` (the source has the ON KING project URL as a fallback)
 - `SUPABASE_PUBLISHABLE_KEY` or `SUPABASE_ANON_KEY`
 - `DASHBOARD_ORIGINS` (comma-separated exact website origins)
@@ -58,3 +61,14 @@ See [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) for implemented systems, ag
 - The editor is served by the website page `guild-cards.html`; the API CORS allowlist must include the exact production website origin.
 - Static checks do not prove Discord OAuth token persistence, actual owner authorization, image generation, or live Discord delivery. Those require a controlled runtime test after deployment approval.
 The website package includes the approved card artwork at `assets/cupid/on-king-couple-card.png` and `assets/cupid/on-king-divorce-card.png`. Deploy those files before testing the bot's card renderer, or set the template base URL to the deployed site's matching `assets/cupid` directory.
+
+## ARTHUR Multi-AI (free-only)
+
+- Chat uses OpenRouter's free router first. Cloudflare Workers AI Gemma 4 is an optional fallback and is disabled unless ARTHUR_CLOUDFLARE_FREE_PLAN_CONFIRMED=YES and Cloudflare account credentials are configured.
+- Paid Gemini calls are not used by the new Arthur chat router. Keep GEMINI_API_KEY unused for Arthur.
+- Per-member conversation history is persisted under on-king-arthur-memory/<DiscordUserId>.json. Members can type ล้างความจำ in the configured Arthur channel to delete their own history.
+- Image generation/editing uses only Cloudflare Workers AI FLUX.2 Klein 4B and stays disabled until the same explicit Workers Free confirmation is set. Commands: /imagine and /imagine-edit.
+- Image limits: 3 requests per member per Thailand day and 30 per server per Thailand day. The provider's own free allowance may be exhausted sooner.
+- If free providers are unavailable or their free quotas are exhausted, Arthur stops and explains that the free service is unavailable. It never falls back to a paid model.
+- Preserve on-king-arthur-memory/, on-king-arthur-data.json, and on-king-arthur-image-usage.json during Hostrix file updates. These runtime files are excluded from Git.
+- Cloudflare Workers AI has a 10,000-Neuron daily free allocation on Workers Free. Workers Paid can bill above the included allocation; do not set the confirmation flag unless the account is verified as Workers Free. If unsure, leave the flag unset; Cloudflare fallback and image generation will remain disabled.

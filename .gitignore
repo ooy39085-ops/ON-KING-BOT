@@ -9,3 +9,6 @@ on-king-card-settings.json
 *.tmp
 onking-voice-presence.json
 onking-music-data.json
+on-king-arthur-data.json
+on-king-arthur-image-usage.json
+on-king-arthur-memory/
