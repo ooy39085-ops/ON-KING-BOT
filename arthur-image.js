@@ -69,7 +69,7 @@ function createArthurImage(options = {}) {
     }
     return sharp(original)
       .rotate()
-      .resize(512, 512, { fit: "inside", withoutEnlargement: true })
+      .resize(511, 511, { fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 88 })
       .toBuffer();
   }
@@ -140,31 +140,31 @@ function createArthurImage(options = {}) {
       return true;
     }
 
-    const current = getGuildUsage(interaction.guildId);
-    const userCount = Number(current.users[interaction.user.id] || 0);
-    if (userCount >= USER_DAILY_LIMIT || Number(current.total || 0) >= GUILD_DAILY_LIMIT) {
-      await interaction.reply({
-        content: userCount >= USER_DAILY_LIMIT
-          ? "วันนี้คุณใช้โควตาสร้างภาพครบ " + USER_DAILY_LIMIT + " ครั้งแล้วครับ โควตารีเซ็ตเที่ยงคืนเวลาไทย"
-          : "วันนี้เซิร์ฟเวอร์ใช้โควตาสร้างภาพครบ " + GUILD_DAILY_LIMIT + " ครั้งแล้วครับ โควตารีเซ็ตเที่ยงคืนเวลาไทย",
-        ephemeral: true
-      });
-      return true;
-    }
-    if (active >= 2) {
-      await interaction.reply({ content: "ตอนนี้มีสมาชิกกำลังสร้างภาพอยู่ 2 งาน กรุณารอสักครู่ครับ", ephemeral: true });
-      return true;
-    }
-
     await interaction.deferReply();
     lastRequest.set(key, Date.now());
+    if (active >= 2) {
+      await interaction.editReply({ content: "ตอนนี้มีสมาชิกกำลังสร้างภาพอยู่ 2 งาน กรุณารอสักครู่ครับ" });
+      return true;
+    }
     active += 1;
+    let reservation = null;
     try {
-      const source = attachment ? await downloadSource(attachment) : null;
-      const buffer = await callCloudflare(prompt, source);
+      // Re-check and reserve synchronously after deferReply to avoid concurrent quota races.
+      const current = getGuildUsage(interaction.guildId);
+      const userCount = Number(current.users[interaction.user.id] || 0);
+      if (userCount >= USER_DAILY_LIMIT || Number(current.total || 0) >= GUILD_DAILY_LIMIT) {
+        const notice = userCount >= USER_DAILY_LIMIT
+          ? "วันนี้คุณใช้โควตาสร้างภาพครบ " + USER_DAILY_LIMIT + " ครั้งแล้วครับ โควตารีเซ็ตเที่ยงคืนเวลาไทย"
+          : "วันนี้เซิร์ฟเวอร์ใช้โควตาสร้างภาพครบ " + GUILD_DAILY_LIMIT + " ครั้งแล้วครับ โควตารีเซ็ตเที่ยงคืนเวลาไทย";
+        await interaction.editReply({ content: notice });
+        return true;
+      }
       current.total = Number(current.total || 0) + 1;
       current.users[interaction.user.id] = userCount + 1;
       saveUsage(usage);
+      reservation = { current, userCount };
+      const source = attachment ? await downloadSource(attachment) : null;
+      const buffer = await callCloudflare(prompt, source);
       await interaction.editReply({
         content: "👑 **ARTHUR IMAGE CREATOR**\n" +
           (source ? "แก้ไขภาพเรียบร้อยแล้วครับ" : "สร้างภาพใหม่เรียบร้อยแล้วครับ") +
@@ -173,6 +173,12 @@ function createArthurImage(options = {}) {
         files: [{ attachment: buffer, name: "arthur-image.png" }]
       });
     } catch (error) {
+      if (reservation) {
+        reservation.current.total = Math.max(0, Number(reservation.current.total || 0) - 1);
+        reservation.current.users[interaction.user.id] = Math.max(0, reservation.userCount);
+        try { saveUsage(usage); }
+        catch (saveError) { console.error("[ARTHUR IMAGE] คืนโควตาไม่สำเร็จ:", saveError.message); }
+      }
       console.error("[ARTHUR IMAGE] request failed:", error.status || "", error.message);
       let notice = "ระบบสร้างภาพฟรีไม่พร้อมใช้งานชั่วคราวครับ";
       if (error.status === 429) notice = "โควตาสร้างภาพฟรีของ Cloudflare เต็มแล้วครับ กรุณารอรอบถัดไป";
