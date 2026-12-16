@@ -21,6 +21,7 @@ const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-pres
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
+const { createArthurImage } = require("./arthur-image");
 const { recordAdminAuditEvent } = require("./admin-audit");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
@@ -47,6 +48,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration]
 });
 const arthurAI = createArthurAI();
+const arthurImage = createArthurImage();
 client.arthurAI = arthurAI;
 client.cupid = cupid;
 
@@ -478,6 +480,17 @@ async function beginSearch(interaction, selection) {
 
 const commands = [
   new SlashCommandBuilder()
+    .setName("imagine")
+    .setDescription("ให้ ARTHUR สร้างภาพจากคำอธิบาย")
+    .addStringOption(option => option.setName("prompt").setDescription("อธิบายภาพที่ต้องการสร้าง").setRequired(true).setMaxLength(1200))
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("imagine-edit")
+    .setDescription("ให้ ARTHUR แก้ไขภาพที่แนบมา")
+    .addAttachmentOption(option => option.setName("image").setDescription("เลือกรูปภาพต้นฉบับ").setRequired(true))
+    .addStringOption(option => option.setName("prompt").setDescription("อธิบายสิ่งที่ต้องการแก้ไข").setRequired(true).setMaxLength(1200))
+    .toJSON(),
+  new SlashCommandBuilder()
     .setName("set-airoom")
     .setDescription("ตั้งค่าห้องแชท ARTHUR AI")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -741,6 +754,7 @@ client.on(Events.GuildMemberRemove, async (member) => {
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
     if (await cupid.handle(interaction)) return;
+    if (await arthurImage.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
       if (interaction.commandName === "set-airoom") {
