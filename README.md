@@ -36,7 +36,7 @@ Set credentials as environment variables in the host; never place their values i
 
 - `DISCORD_BOT_TOKEN`
 - `DISCORD_SYNC_SECRET`
-- `OPENROUTER_API_KEY` (optional free-only chat provider using the OpenRouter free router)
+- `OPENROUTER_API_KEY` (required primary free-only chat provider using the OpenRouter free router)
 - `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (optional Workers AI provider)
 - `ARTHUR_CLOUDFLARE_FREE_PLAN_CONFIRMED=YES` (required safety switch; set only after confirming the Cloudflare account is on Workers Free, not Workers Paid)
 - `SUPABASE_URL` (the source has the ON KING project URL as a fallback)
