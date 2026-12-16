@@ -169,38 +169,47 @@ function createArthurImage(options = {}) {
     await interaction.deferReply();
     lastRequest.set(key, now);
     let reserved = false;
+    let acquired = false;
+    let reservedUsage = null;
+    let reservedUserCount = userCount;
     try {
       await acquire();
+      acquired = true;
+      reservedUsage = guildUsage(interaction.guildId);
+      reservedUserCount = Number(reservedUsage.users[interaction.user.id] || 0);
+      if (reservedUserCount >= USER_DAILY_LIMIT || Number(reservedUsage.total || 0) >= GUILD_DAILY_LIMIT) {
+        throw Object.assign(new Error("โควตาสร้างภาพของคุณหรือเซิร์ฟเวอร์เต็มแล้วครับ"), { status: 429 });
+      }
       const source = sourceAttachment ? await downloadSource(sourceAttachment) : null;
-      currentUsage.total = Number(currentUsage.total || 0) + 1;
-      currentUsage.users[interaction.user.id] = userCount + 1;
+      reservedUsage.total = Number(reservedUsage.total || 0) + 1;
+      reservedUsage.users[interaction.user.id] = reservedUserCount + 1;
       saveUsage(usage);
       reserved = true;
       const result = await callGemini(prompt, source);
       await interaction.editReply({
         content: "👑 **ARTHUR IMAGE CREATOR**\n" + (source ? "แก้ไขภาพต้นฉบับเรียบร้อยแล้วครับ" : "สร้างภาพใหม่เรียบร้อยแล้วครับ") +
           (result.note ? "\n" + result.note.slice(0, 500) : "") +
-          "\n\n<@" + interaction.user.id + "> • ใช้โควตาวันนี้ " + (userCount + 1) + "/" + USER_DAILY_LIMIT,
+          "\n\n<@" + interaction.user.id + "> • ใช้โควตาวันนี้ " + (reservedUserCount + 1) + "/" + USER_DAILY_LIMIT,
         files: [{ attachment: result.buffer, name: result.filename }],
         allowedMentions: { users: [interaction.user.id] }
       });
     } catch (error) {
       if (reserved) {
-        currentUsage.total = Math.max(0, Number(currentUsage.total || 0) - 1);
-        currentUsage.users[interaction.user.id] = Math.max(0, userCount);
+        reservedUsage.total = Math.max(0, Number(reservedUsage.total || 0) - 1);
+        reservedUsage.users[interaction.user.id] = Math.max(0, reservedUserCount);
         try { saveUsage(usage); } catch (saveError) { console.error("[ARTHUR IMAGE] คืนโควตาไม่สำเร็จ:", saveError.message); }
       }
       console.error("[ARTHUR IMAGE] request failed:", error.status || "", error.message);
       let notice = "Arthur สร้างภาพไม่สำเร็จชั่วคราวครับ กรุณาลองใหม่อีกครั้ง";
       if (error.status === 400) notice = error.message;
       else if (error.status === 401 || error.status === 403) notice = "API Key หรือสิทธิ์ Gemini ยังไม่ถูกต้อง กรุณาแจ้งแอดมินตรวจสอบครับ";
-      else if (error.status === 429) notice = "ตอนนี้ Gemini ถึงขีดจำกัดการใช้งานแล้ว หรือคิวสร้างภาพเต็ม กรุณารอสักครู่ครับ";
+      else if (error.status === 429) notice = error.message || "ตอนนี้ Gemini ถึงขีดจำกัดการใช้งานแล้ว หรือคิวสร้างภาพเต็ม กรุณารอสักครู่ครับ";
       else if (error.status === 413) notice = error.message;
       else if (error.status === 422) notice = error.message;
       else if (error.name === "TimeoutError" || error.name === "AbortError") notice = "การสร้างภาพใช้เวลานานเกินไปครับ กรุณาลองใหม่อีกครั้ง";
       await interaction.editReply({ content: "🎨 **ARTHUR IMAGE CREATOR**\n" + notice }).catch(() => {});
     } finally {
-      if (active > 0) release();
+      if (acquired) release();
     }
     return true;
   }
