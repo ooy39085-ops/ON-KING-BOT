@@ -1325,7 +1325,7 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
         };
         const formatValue = value => {
           const resolveId = id => guild.roles.cache.get(id)?.name || guild.channels.cache.get(id)?.name || "มีการเปลี่ยนแปลง";
-          if (typeof value === "string" && /^\\d{16,22}$/.test(value)) return resolveId(value);
+          if (typeof value === "string" && /^\d{16,22}$/.test(value)) return resolveId(value);
           if (Array.isArray(value)) return value.map(item => {
             const id = typeof item === "string" ? item : item?.id;
             return (id && resolveId(id)) || item?.name || String(item);
