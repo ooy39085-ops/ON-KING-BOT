@@ -1227,52 +1227,78 @@ client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
   });
   // Detailed admin attribution and image reporting are handled by GuildAuditLogEntryCreate.
 });
-client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
   const member = newState.member || oldState.member;
   if (!guild || !member || member.user?.bot) return;
+  const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
+  const channelId = config?.voiceChannelId || config?.messageChannelId;
   const events = [];
-  if (oldState.channelId !== newState.channelId) {
+  const channelChanged = oldState.channelId !== newState.channelId;
+
+  if (channelChanged) {
     events.push({
-      type: "voice",
-      action: !oldState.channelId ? "เข้าห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง",
-      details: "จาก: " + (oldState.channel?.name || "—") + " → ไป: " + (newState.channel?.name || "—")
+      action: !oldState.channelId ? "สมาชิกเข้าร่วมห้องเสียง" : !newState.channelId ? "สมาชิกออกจากห้องเสียง" : "สมาชิกย้ายห้องเสียงด้วยตัวเอง",
+      details: "จากห้อง: " + (oldState.channel?.name || "—") + " • ไปยังห้อง: " + (newState.channel?.name || "—"),
+      auditTypes: !newState.channelId ? [27] : oldState.channelId ? [26] : []
     });
-    if (oldState.channelId && newState.channelId) {
-      setTimeout(async () => {
-        try {
-          const audit = await guild.fetchAuditLogs({ type: 26, limit: 8 });
-          const entry = audit.entries.find(item => String(item.target?.id || "") === String(member.id) && Date.now() - Number(item.createdTimestamp || 0) < 15000);
-          if (!entry?.executor || entry.executor.bot) return;
-          const executorTag = entry.executor.tag || entry.executor.username || entry.executor.id;
-          const memberTag = member.user.tag || member.displayName || member.id;
-          const fromName = oldState.channel?.name || oldState.channelId;
-          const toName = newState.channel?.name || newState.channelId;
-          recordAdminAuditEvent(guild.id, { type: "voice_move", action: "แอดมินย้ายสมาชิกระหว่างห้องเสียง", memberId: member.id, memberTag, executorId: entry.executor.id, executorTag, fromChannelId: oldState.channelId, fromChannelName: fromName, toChannelId: newState.channelId, toChannelName: toName, channelId: newState.channelId, channelName: toName, details: "จาก: " + fromName + " → ไป: " + toName, reason: entry.reason || "" });
-          // The corresponding Audit Log event sends the single image card.
-        } catch (error) { console.warn("[ADMIN AUDIT] Resolve voice move executor failed:", error.message); }
-      }, 1200);
-    }
-  }
-  if (oldState.serverMute !== newState.serverMute) {
-    events.push({ type: "voice", action: newState.serverMute ? "แอดมินปิดไมค์สมาชิก (Server Mute)" : "แอดมินเปิดไมค์สมาชิก (Server Unmute)", details: "สถานะไมค์เซิร์ฟเวอร์: " + (newState.serverMute ? "ปิด" : "เปิด") });
-  }
-  if (oldState.serverDeaf !== newState.serverDeaf) {
-    events.push({ type: "voice", action: newState.serverDeaf ? "แอดมินปิดเสียงหูฟังสมาชิก (Server Deaf)" : "แอดมินเปิดเสียงหูฟังสมาชิก (Server Undeaf)", details: "สถานะเสียงเซิร์ฟเวอร์: " + (newState.serverDeaf ? "ปิด" : "เปิด") });
   }
   if (oldState.selfMute !== newState.selfMute) {
-    events.push({ type: "voice", action: newState.selfMute ? "สมาชิกปิดไมค์ตัวเอง" : "สมาชิกเปิดไมค์ตัวเอง", details: "สถานะไมค์ส่วนตัวเปลี่ยนแปลง" });
+    events.push({ action: newState.selfMute ? "สมาชิกปิดไมค์ตัวเอง" : "สมาชิกเปิดไมค์ตัวเอง", details: "สถานะไมค์ส่วนตัว: " + (newState.selfMute ? "ปิด" : "เปิด") });
   }
   if (oldState.selfDeaf !== newState.selfDeaf) {
-    events.push({ type: "voice", action: newState.selfDeaf ? "สมาชิกปิดเสียงหูฟังตัวเอง" : "สมาชิกเปิดเสียงหูฟังตัวเอง", details: "สถานะเสียงส่วนตัวเปลี่ยนแปลง" });
+    events.push({ action: newState.selfDeaf ? "สมาชิกปิดเสียงหูฟังตัวเอง" : "สมาชิกเปิดเสียงหูฟังตัวเอง", details: "สถานะหูฟังส่วนตัว: " + (newState.selfDeaf ? "ปิด" : "เปิด") });
   }
+  if (oldState.serverMute !== newState.serverMute) {
+    events.push({ action: newState.serverMute ? "แอดมินปิดไมค์สมาชิก" : "แอดมินเปิดไมค์สมาชิก", details: "สถานะไมค์เซิร์ฟเวอร์: " + (newState.serverMute ? "ปิด" : "เปิด"), auditTypes: [24] });
+  }
+  if (oldState.serverDeaf !== newState.serverDeaf) {
+    events.push({ action: newState.serverDeaf ? "แอดมินปิดเสียงหูฟังสมาชิก" : "แอดมินเปิดเสียงหูฟังสมาชิก", details: "สถานะหูฟังเซิร์ฟเวอร์: " + (newState.serverDeaf ? "ปิด" : "เปิด"), auditTypes: [24] });
+  }
+
   for (const event of events) {
     recordAdminAuditEvent(guild.id, {
-      ...event, memberId: member.id, memberTag: member.user.tag,
+      type: "voice", action: event.action, memberId: member.id,
+      memberTag: member.user.tag, details: event.details,
       fromChannelId: oldState.channelId || "", fromChannelName: oldState.channel?.name || "",
       toChannelId: newState.channelId || "", toChannelName: newState.channel?.name || "",
       channelId: newState.channelId || oldState.channelId || "",
       channelName: newState.channel?.name || oldState.channel?.name || ""
+    });
+    if (!config?.enabled || !channelId) continue;
+
+    // Admin-controlled voice changes are sent by GuildAuditLogEntryCreate to avoid duplicate cards.
+    if (event.auditTypes?.length) {
+      setTimeout(async () => {
+        try {
+          let adminEntry = null;
+          for (const type of event.auditTypes) {
+            const audit = await guild.fetchAuditLogs({ type, limit: 8 });
+            adminEntry = audit.entries.find(item =>
+              String(item.target?.id || "") === String(member.id) &&
+              Date.now() - Number(item.createdTimestamp || 0) < 12000
+            );
+            if (adminEntry) break;
+          }
+          if (adminEntry?.executor) return;
+          await sendAdminActivityCard(guild, channelId, {
+            executorId: member.id, executorName: member.displayName,
+            targetId: member.id, targetName: member.displayName,
+            action: event.action, details: event.details,
+            time: new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
+          });
+        } catch (error) {
+          console.warn("[ADMIN AUDIT] Voice card fallback failed:", error.message);
+        }
+      }, 1600);
+      continue;
+    }
+
+    await sendAdminActivityCard(guild, channelId, {
+      executorId: member.id, executorName: member.displayName,
+      targetId: member.id, targetName: member.displayName,
+      action: event.action, details: event.details,
+      time: new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
     });
   }
 });
