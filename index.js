@@ -1190,7 +1190,7 @@ client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
   const config = readDashboardSettingsSafe().adminLogs?.[newMember.guild.id];
   if (config?.enabled && config.messageChannelId) {
     sendConfiguredLog(newMember.guild, config.messageChannelId,
-      "🧾 มีการเปลี่ยนแปลงข้อมูลสมาชิก\nสมาชิก: " + newMember.user.tag + "\n" + changes.join("\n"));
+      "🧾 มีการเปลี่ยนแปลงข้อมูลสมาชิก\nสมาชิก: " + newMember.user.tag + "\nเวลา: " + new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" }) + "\n" + changes.join("\n"));
   }
 });
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
@@ -1267,7 +1267,8 @@ client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
     if (memberRelatedActions.has(Number(entry.action)) && config?.enabled && config.messageChannelId) {
       const label = "🛡️ ประวัติการดำเนินการกับสมาชิก";
       const lines = [label, "การกระทำ: " + action, "ผู้ดำเนินการ: " + executorTag,
-        "สมาชิกเป้าหมาย: " + targetTag];
+        "สมาชิกเป้าหมาย: " + targetTag,
+        "เวลา: " + new Date(entry.createdTimestamp || Date.now()).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })];
       if (entry.target?.id) lines.push("สมาชิก ID: " + entry.target.id);
       if (entry.reason) lines.push("เหตุผล: " + entry.reason);
       if (details) lines.push("รายละเอียด: " + details.slice(0, 700));
