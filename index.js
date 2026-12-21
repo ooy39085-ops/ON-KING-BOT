@@ -1089,6 +1089,8 @@ async function sendAdminActivityCard(guild, channelId, data) {
     allowedMentions: { parse: [] }
   }).catch(error => console.warn("ส่งภาพ Admin Activity ไม่สำเร็จ:", error.message));
 }
+client.sendAdminActivityCard = sendAdminActivityCard;
+
 async function handleOnKingSecurity(message) {
   if (!message.guild || message.author.bot || !message.member) return;
   const config = readDashboardSettingsSafe().security?.[message.guild.id];
@@ -1287,7 +1289,7 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
       reason: entry.reason || ""
     });
     const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
-    if (config?.enabled && config.messageChannelId) {
+    if (config?.enabled && (config.messageChannelId || config.voiceChannelId)) {
       const targetName = entry.target?.displayName || entry.target?.name || entry.target?.tag ||
         (entry.target?.id ? (entry.target?.username || "สมาชิก/รายการที่เกี่ยวข้อง") : "ไม่ระบุ");
       const readableDetails = changes.map(change => {
@@ -1311,7 +1313,7 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
           formatValue(change.old) + " → " + formatValue(change.new);
       }).join(" • ");
       const isMemberTarget = entry.target?.id && (entry.target?.tag || entry.target?.username || (entry.action >= 20 && entry.action <= 27));
-      await sendAdminActivityCard(guild, config.messageChannelId, {
+      await sendAdminActivityCard(guild, config.messageChannelId || config.voiceChannelId, {
         executorId: entry.executor?.id,
         executorName: executorTag,
         targetId: isMemberTarget ? entry.target.id : "",
