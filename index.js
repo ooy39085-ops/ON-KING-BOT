@@ -1247,7 +1247,16 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
           recordAdminAuditEvent(guild.id, { type: "voice_move", action: "แอดมินย้ายสมาชิกระหว่างห้องเสียง", memberId: member.id, memberTag, executorId: entry.executor.id, executorTag, fromChannelId: oldState.channelId, fromChannelName: fromName, toChannelId: newState.channelId, toChannelName: toName, channelId: newState.channelId, channelName: toName, details: "จาก: " + fromName + " → ไป: " + toName, reason: entry.reason || "" });
           const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
           const logChannelId = config?.voiceChannelId || config?.messageChannelId;
-          if (config?.enabled && logChannelId) await sendConfiguredLog(guild, logChannelId, ["👑 ON KING ADMIN ACTIVITY", "ผู้ดำเนินการ: " + executorTag, "การดำเนินการ: ย้ายสมาชิกระหว่างห้องเสียง", "สมาชิกที่ถูกย้าย: " + memberTag + " (" + member.id + ")", "จากห้อง: " + fromName, "ไปยังห้อง: " + toName, entry.reason ? "เหตุผล: " + entry.reason : "", "เวลา: " + new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })].filter(Boolean).join("\n"));
+          if (config?.enabled && logChannelId) await sendAdminActivityCard(guild, logChannelId, {
+            executorId: entry.executor.id,
+            executorName: executorTag,
+            targetId: member.id,
+            targetName: memberTag,
+            action: "ย้ายสมาชิกระหว่างห้องเสียง",
+            details: "จากห้อง: " + fromName + " → ไปยังห้อง: " + toName,
+            reason: entry.reason || "",
+            time: new Date(entry.createdTimestamp || Date.now()).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
+          });
         } catch (error) { console.warn("[ADMIN AUDIT] Resolve voice move executor failed:", error.message); }
       }, 1200);
     }
