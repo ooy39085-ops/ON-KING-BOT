@@ -1,0 +1,49 @@
+"use strict";
+
+const sharp = require("sharp");
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&apos;" }[c]));
+}
+
+function wrap(value, max = 62) {
+  const text = String(value || "ไม่ระบุ");
+  const out = [];
+  for (let i = 0; i < text.length; i += max) out.push(text.slice(i, i + max));
+  return out.length ? out : ["ไม่ระบุ"];
+}
+
+async function renderAdminActivityCard(data = {}) {
+  const rows = [
+    ["ผู้ดำเนินการ", data.executorName || "ไม่ระบุ", data.executorRoles || "ไม่มีชื่อยศ"],
+    ["สมาชิกเป้าหมาย", data.targetName || "ไม่ระบุ", data.targetRoles || "ไม่มีชื่อยศ"],
+    ["การกระทำ", data.action || "กิจกรรมแอดมิน", data.details || ""],
+    ["เวลา", data.time || new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok" }), data.reason ? "เหตุผล: " + data.reason : ""]
+  ];
+  let y = 210;
+  const blocks = rows.map(([label, value, extra]) => {
+    const valueLines = wrap(value, 54);
+    const extraLines = extra ? wrap(extra, 70) : [];
+    const h = 54 + valueLines.length * 34 + extraLines.length * 27;
+    const content = [
+      '<text x="76" y="' + (y + 34) + '" font-size="21" font-weight="700" fill="#d9b45d">' + esc(label) + '</text>',
+      ...valueLines.map((line, i) => '<text x="76" y="' + (y + 72 + i * 34) + '" font-size="27" font-weight="700" fill="#f7f4eb">' + esc(line) + '</text>'),
+      ...extraLines.map((line, i) => '<text x="76" y="' + (y + 78 + valueLines.length * 34 + i * 27) + '" font-size="19" fill="#b9c1cf">' + esc(line) + '</text>')
+    ].join("");
+    const block = '<rect x="48" y="' + y + '" width="1104" height="' + h + '" rx="16" fill="#202735" stroke="#4a4028"/>' + content;
+    y += h + 18;
+    return block;
+  }).join("");
+  const height = y + 68;
+  const svg = '<svg width="1200" height="' + height + '" viewBox="0 0 1200 ' + height + '" xmlns="http://www.w3.org/2000/svg">' +
+    '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#151922"/><stop offset="1" stop-color="#080a0f"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff0b0"/><stop offset=".5" stop-color="#d9ad4b"/><stop offset="1" stop-color="#8c6324"/></linearGradient></defs>' +
+    '<rect width="1200" height="' + height + '" rx="26" fill="url(#bg)"/><rect x="12" y="12" width="1176" height="' + (height - 24) + '" rx="20" fill="none" stroke="url(#gold)" stroke-width="4"/>' +
+    '<text x="600" y="82" text-anchor="middle" font-size="38" font-weight="800" letter-spacing="1" fill="#f6d98b">👑 ON KING COMMUNITY</text>' +
+    '<text x="600" y="132" text-anchor="middle" font-size="27" font-weight="700" fill="#f5f7fb">ADMIN ACTIVITY REPORT</text>' +
+    '<path d="M70 158 H1130" stroke="#9c7936" stroke-width="2" opacity=".8"/>' +
+    blocks +
+    '<text x="600" y="' + (height - 28) + '" text-anchor="middle" font-size="16" fill="#8793a7">ONE COMMUNITY • ONE FAMILY • ONE KING</text></svg>';
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+module.exports = { renderAdminActivityCard };
