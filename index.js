@@ -14,7 +14,8 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  StringSelectMenuBuilder
+  StringSelectMenuBuilder,
+  AttachmentBuilder
 } = require("discord.js");
 
 const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-presence");
@@ -22,6 +23,7 @@ const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
 const { recordAdminAuditEvent, getAdminAuditEvents } = require("./admin-audit");
+const { renderAdminActivityCard } = require("./admin-audit-card");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -1059,6 +1061,34 @@ async function sendConfiguredLog(guild, channelId, content) {
   const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
   if (channel?.isTextBased() && typeof channel.send === "function") await channel.send({ content: String(content).slice(0, 1900), allowedMentions: { parse: [] } }).catch(error => console.warn("ส่ง Admin Log ไม่สำเร็จ:", error.message));
 }
+
+async function sendAdminActivityCard(guild, channelId, data) {
+  if (!channelId) return;
+  const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased() || typeof channel.send !== "function") return;
+  const fetchMember = async id => id ? guild.members.fetch(id).catch(() => null) : null;
+  const [executor, target] = await Promise.all([
+    fetchMember(data.executorId),
+    fetchMember(data.targetId)
+  ]);
+  const roleNames = member => member
+    ? member.roles.cache.filter(role => role.id !== guild.id && !role.managed).map(role => role.name).join(" • ") || "ไม่มีชื่อยศ"
+    : "ไม่พบข้อมูลยศ";
+  const image = await renderAdminActivityCard({
+    executorName: executor?.displayName || data.executorName || "ไม่ระบุ",
+    executorRoles: roleNames(executor),
+    targetName: target?.displayName || data.targetName || "ไม่ระบุ",
+    targetRoles: roleNames(target),
+    action: data.action,
+    details: data.details,
+    reason: data.reason,
+    time: data.time
+  });
+  await channel.send({
+    files: [new AttachmentBuilder(image, { name: "on-king-admin-activity.png" })],
+    allowedMentions: { parse: [] }
+  }).catch(error => console.warn("ส่งภาพ Admin Activity ไม่สำเร็จ:", error.message));
+}
 async function handleOnKingSecurity(message) {
   if (!message.guild || message.author.bot || !message.member) return;
   const config = readDashboardSettingsSafe().security?.[message.guild.id];
@@ -1244,7 +1274,7 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
     });
   }
 });
-client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
+client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
   try {
     if (!guild || !entry.executor || entry.executor.bot) return;
     const changes = Array.isArray(entry.changes) ? entry.changes : [];
@@ -1272,7 +1302,16 @@ client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
       if (entry.target?.id) lines.push("สมาชิก ID: " + entry.target.id);
       if (entry.reason) lines.push("เหตุผล: " + entry.reason);
       if (details) lines.push("รายละเอียด: " + details.slice(0, 700));
-      sendConfiguredLog(guild, config.messageChannelId, lines.join("\n"));
+      await sendAdminActivityCard(guild, config.messageChannelId, {
+        executorId: entry.executor?.id,
+        executorName: executorTag,
+        targetId: entry.target?.id,
+        targetName: targetTag,
+        action,
+        details: details.slice(0, 500),
+        reason: entry.reason || "",
+        time: new Date(entry.createdTimestamp || Date.now()).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
+      });
     }
   } catch (error) { console.error("[ADMIN AUDIT] Audit-log event failed:", error.message); }
 });
