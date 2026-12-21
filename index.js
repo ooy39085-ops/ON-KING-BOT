@@ -1240,7 +1240,7 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
     events.push({
       action: !oldState.channelId ? "สมาชิกเข้าร่วมห้องเสียง" : !newState.channelId ? "สมาชิกออกจากห้องเสียง" : "สมาชิกย้ายห้องเสียงด้วยตัวเอง",
       details: "จากห้อง: " + (oldState.channel?.name || "—") + " • ไปยังห้อง: " + (newState.channel?.name || "—"),
-      auditTypes: !newState.channelId ? [27] : oldState.channelId ? [26] : []
+      auditTypes: !newState.channelId ? [27] : oldState.channelId ? [26] : [], auditKeys: []
     });
   }
   if (oldState.selfMute !== newState.selfMute) {
@@ -1250,10 +1250,10 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
     events.push({ action: newState.selfDeaf ? "สมาชิกปิดเสียงหูฟังตัวเอง" : "สมาชิกเปิดเสียงหูฟังตัวเอง", details: "สถานะหูฟังส่วนตัว: " + (newState.selfDeaf ? "ปิด" : "เปิด") });
   }
   if (oldState.serverMute !== newState.serverMute) {
-    events.push({ action: newState.serverMute ? "แอดมินปิดไมค์สมาชิก" : "แอดมินเปิดไมค์สมาชิก", details: "สถานะไมค์เซิร์ฟเวอร์: " + (newState.serverMute ? "ปิด" : "เปิด"), auditTypes: [24] });
+    events.push({ action: newState.serverMute ? "แอดมินปิดไมค์สมาชิก" : "แอดมินเปิดไมค์สมาชิก", details: "สถานะไมค์เซิร์ฟเวอร์: " + (newState.serverMute ? "ปิด" : "เปิด"), auditTypes: [24], auditKeys: ["mute"] });
   }
   if (oldState.serverDeaf !== newState.serverDeaf) {
-    events.push({ action: newState.serverDeaf ? "แอดมินปิดเสียงหูฟังสมาชิก" : "แอดมินเปิดเสียงหูฟังสมาชิก", details: "สถานะหูฟังเซิร์ฟเวอร์: " + (newState.serverDeaf ? "ปิด" : "เปิด"), auditTypes: [24] });
+    events.push({ action: newState.serverDeaf ? "แอดมินปิดเสียงหูฟังสมาชิก" : "แอดมินเปิดเสียงหูฟังสมาชิก", details: "สถานะหูฟังเซิร์ฟเวอร์: " + (newState.serverDeaf ? "ปิด" : "เปิด"), auditTypes: [24], auditKeys: ["deaf"] });
   }
 
   for (const event of events) {
@@ -1276,7 +1276,8 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
             const audit = await guild.fetchAuditLogs({ type, limit: 8 });
             adminEntry = audit.entries.find(item =>
               String(item.target?.id || "") === String(member.id) &&
-              Date.now() - Number(item.createdTimestamp || 0) < 12000
+              Date.now() - Number(item.createdTimestamp || 0) < 5000 &&
+              (!event.auditKeys?.length || (item.changes || []).some(change => event.auditKeys.includes(change.key)))
             );
             if (adminEntry) break;
           }
@@ -1364,7 +1365,9 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
           formatValue(change.old) + " → " + formatValue(change.new);
       }).join(" • ");
       const isMemberTarget = entry.target?.id && (entry.target?.tag || entry.target?.username || (entry.action >= 20 && entry.action <= 27));
-      await sendAdminActivityCard(guild, config.messageChannelId || config.voiceChannelId, {
+      const isVoiceAudit = [24, 26, 27].includes(Number(entry.action));
+      const auditChannelId = isVoiceAudit ? (config.voiceChannelId || config.messageChannelId) : (config.messageChannelId || config.voiceChannelId);
+      await sendAdminActivityCard(guild, auditChannelId, {
         executorId: entry.executor?.id,
         executorName: executorTag,
         targetId: isMemberTarget ? entry.target.id : "",
