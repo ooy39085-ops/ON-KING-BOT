@@ -1154,7 +1154,7 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   if (oldState.serverDeaf !== newState.serverDeaf) lines.push(newState.serverDeaf ? "🔇 แอดมินปิดเสียงหูฟังสมาชิก (Server Deaf)" : "🔊 แอดมินเปิดเสียงหูฟังสมาชิก (Server Undeaf)");
   if (oldState.selfMute !== newState.selfMute) lines.push(newState.selfMute ? "สมาชิกปิดไมค์ตัวเอง" : "สมาชิกเปิดไมค์ตัวเอง");
   if (oldState.selfDeaf !== newState.selfDeaf) lines.push(newState.selfDeaf ? "สมาชิกปิดเสียงหูฟังตัวเอง" : "สมาชิกเปิดเสียงหูฟังตัวเอง");
-  if (lines.length) await sendConfiguredLog(guild, config.voiceChannelId, lines.join("\n") + "\nสมาชิก: " + member.user.tag);
+  // Admin-controlled voice actions are reported as image cards by GuildAuditLogEntryCreate.
 });
 
 client.on(Events.MessageCreate, async (message) => {
@@ -1217,11 +1217,7 @@ client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
     memberId: newMember.id, memberTag: newMember.user.tag,
     details: changes.join(" • ")
   });
-  const config = readDashboardSettingsSafe().adminLogs?.[newMember.guild.id];
-  if (config?.enabled && config.messageChannelId) {
-    sendConfiguredLog(newMember.guild, config.messageChannelId,
-      "🧾 มีการเปลี่ยนแปลงข้อมูลสมาชิก\nสมาชิก: " + newMember.user.tag + "\nเวลา: " + new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" }) + "\n" + changes.join("\n"));
-  }
+  // Detailed admin attribution and image reporting are handled by GuildAuditLogEntryCreate.
 });
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
@@ -1245,18 +1241,7 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
           const fromName = oldState.channel?.name || oldState.channelId;
           const toName = newState.channel?.name || newState.channelId;
           recordAdminAuditEvent(guild.id, { type: "voice_move", action: "แอดมินย้ายสมาชิกระหว่างห้องเสียง", memberId: member.id, memberTag, executorId: entry.executor.id, executorTag, fromChannelId: oldState.channelId, fromChannelName: fromName, toChannelId: newState.channelId, toChannelName: toName, channelId: newState.channelId, channelName: toName, details: "จาก: " + fromName + " → ไป: " + toName, reason: entry.reason || "" });
-          const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
-          const logChannelId = config?.voiceChannelId || config?.messageChannelId;
-          if (config?.enabled && logChannelId) await sendAdminActivityCard(guild, logChannelId, {
-            executorId: entry.executor.id,
-            executorName: executorTag,
-            targetId: member.id,
-            targetName: memberTag,
-            action: "ย้ายสมาชิกระหว่างห้องเสียง",
-            details: "จากห้อง: " + fromName + " → ไปยังห้อง: " + toName,
-            reason: entry.reason || "",
-            time: new Date(entry.createdTimestamp || Date.now()).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
-          });
+          // The corresponding Audit Log event sends the single image card.
         } catch (error) { console.warn("[ADMIN AUDIT] Resolve voice move executor failed:", error.message); }
       }, 1200);
     }
@@ -1301,28 +1286,42 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
       details: (entry.target?.id ? "เป้าหมาย Discord ID: " + entry.target.id + " • " : "") + details,
       reason: entry.reason || ""
     });
-    const memberRelatedActions = new Set([20, 22, 23, 24, 25, 26, 27, 72, 73]);
     const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
-    if (memberRelatedActions.has(Number(entry.action)) && config?.enabled && config.messageChannelId) {
-      const label = "🛡️ ประวัติการดำเนินการกับสมาชิก";
-      const lines = [label, "การกระทำ: " + action, "ผู้ดำเนินการ: " + executorTag,
-        "สมาชิกเป้าหมาย: " + targetTag,
-        "เวลา: " + new Date(entry.createdTimestamp || Date.now()).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })];
-      if (entry.target?.id) lines.push("สมาชิก ID: " + entry.target.id);
-      if (entry.reason) lines.push("เหตุผล: " + entry.reason);
-      if (details) lines.push("รายละเอียด: " + details.slice(0, 700));
+    if (config?.enabled && config.messageChannelId) {
+      const targetName = entry.target?.displayName || entry.target?.name || entry.target?.tag ||
+        (entry.target?.id ? (entry.target?.username || "สมาชิก/รายการที่เกี่ยวข้อง") : "ไม่ระบุ");
+      const readableDetails = changes.map(change => {
+        const keyNames = {
+          nick: "ชื่อเล่น", roles: "ยศ", mute: "ปิดไมค์เซิร์ฟเวอร์",
+          deaf: "ปิดเสียงหูฟังเซิร์ฟเวอร์", communication_disabled_until: "หมดเวลาจำกัดการสื่อสาร",
+          channel_id: "ห้องเสียง", name: "ชื่อ", topic: "หัวข้อ", permissions: "สิทธิ์",
+          allow: "อนุญาต", deny: "ปฏิเสธ", color: "สี", hoist: "แสดงแยกกลุ่ม",
+          mentionable: "กล่าวถึงได้", bitrate: "คุณภาพเสียง", user_limit: "จำกัดจำนวนคน"
+        };
+        const formatValue = value => {
+          if (Array.isArray(value)) return value.map(item => {
+            const id = typeof item === "string" ? item : item?.id;
+            return (id && guild.roles.cache.get(id)?.name) || item?.name || (id ? "รายการยศ" : String(item));
+          }).join(", ");
+          if (value && typeof value === "object") return value.name || value.id || JSON.stringify(value);
+          if (typeof value === "boolean") return value ? "เปิด" : "ปิด";
+          return value == null ? "—" : String(value);
+        };
+        return (keyNames[change.key] || change.key) + ": " +
+          formatValue(change.old) + " → " + formatValue(change.new);
+      }).join(" • ");
+      const isMemberTarget = entry.target?.id && (entry.target?.tag || entry.target?.username || (entry.action >= 20 && entry.action <= 27));
       await sendAdminActivityCard(guild, config.messageChannelId, {
         executorId: entry.executor?.id,
         executorName: executorTag,
-        targetId: entry.target?.id,
-        targetName: targetTag,
+        targetId: isMemberTarget ? entry.target.id : "",
+        targetName,
         action,
-        details: details.slice(0, 500),
+        details: (readableDetails || details || "ไม่มีรายละเอียดเพิ่มเติม").slice(0, 500),
         reason: entry.reason || "",
         time: new Date(entry.createdTimestamp || Date.now()).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
       });
-    }
-  } catch (error) { console.error("[ADMIN AUDIT] Audit-log event failed:", error.message); }
+    }  } catch (error) { console.error("[ADMIN AUDIT] Audit-log event failed:", error.message); }
 });
 
 startDashboardApi(client);
