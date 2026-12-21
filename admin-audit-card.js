@@ -11,7 +11,6 @@ try {
   if (!fs.existsSync(fontPath)) fs.writeFileSync(fontPath, fs.readFileSync(fontBase64Path, "utf8").replace(/\\s/g, ""), "base64");
   fs.writeFileSync(fontConfigPath,
     '<?xml version="1.0"?>' +
-    '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' +
     '<fontconfig><dir>' + fontDir + '</dir><cachedir>/tmp/onking-font-cache</cachedir>' +
     '<include ignore_missing="yes">/etc/fonts/fonts.conf</include></fontconfig>',
     "utf8");
@@ -27,8 +26,11 @@ function esc(value) {
 
 function wrap(value, max = 62) {
   const text = String(value || "ไม่ระบุ");
+  const segments = typeof Intl.Segmenter === "function"
+    ? [...new Intl.Segmenter("th", { granularity: "grapheme" }).segment(text)].map(item => item.segment)
+    : Array.from(text);
   const out = [];
-  for (let i = 0; i < text.length; i += max) out.push(text.slice(i, i + max));
+  for (let i = 0; i < segments.length; i += max) out.push(segments.slice(i, i + max).join(""));
   return out.length ? out : ["ไม่ระบุ"];
 }
 
