@@ -21,7 +21,7 @@ const { restoreVoicePresence, setPermanentVoiceChannel } = require("./voice-pres
 const { startDashboardApi } = require("./dashboard-api");
 const cupid = require("./cupid");
 const { createArthurAI } = require("./arthur-ai");
-const { recordAdminAuditEvent } = require("./admin-audit");
+const { recordAdminAuditEvent, getAdminAuditEvents } = require("./admin-audit");
 const token = process.env.DISCORD_BOT_TOKEN;
 const syncSecret = process.env.DISCORD_SYNC_SECRET;
 const supabaseUrl = (process.env.SUPABASE_URL || "https://alfaddeavpefqobspvxt.supabase.co").replace(/\/$/, "");
@@ -484,6 +484,12 @@ const commands = [
     .addChannelOption(option => option.setName("channel").setDescription("เลือกห้องแชท AI").addChannelTypes(ChannelType.GuildText).setRequired(true))
     .toJSON(),
   new SlashCommandBuilder()
+    .setName("check")
+    .setNameLocalizations({ th: "เช็ค" })
+    .setDescription("ตรวจสอบประวัติการย้ายสมาชิกระหว่างห้องเสียง")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+    .toJSON(),
+  new SlashCommandBuilder()
     .setName("ping")
     .setDescription("ตรวจสอบว่า ON KING BOT ทำงานปกติหรือไม่")
     .toJSON(),
@@ -743,6 +749,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (await cupid.handle(interaction)) return;
 
     if (interaction.isChatInputCommand()) {
+      if (interaction.commandName === "check") {
+        const permissions = interaction.memberPermissions;
+        const allowed = permissions?.has(PermissionFlagsBits.Administrator) || permissions?.has(PermissionFlagsBits.ManageGuild) || permissions?.has(PermissionFlagsBits.ManageMessages);
+        if (!allowed) { await interaction.reply({ content: "คำสั่งนี้สำหรับแอดมินและผู้ดูแลเท่านั้นครับ", ephemeral: true }); return; }
+        const rows = getAdminAuditEvents(interaction.guildId, { type: "voice_move", limit: 10 });
+        if (!rows.length) { await interaction.reply({ content: "ยังไม่พบประวัติการย้ายสมาชิกโดยแอดมินครับ ระบบจะเริ่มบันทึกตั้งแต่บอทเวอร์ชันนี้ทำงาน", ephemeral: true }); return; }
+        const lines = rows.map((row, index) => {
+          const when = new Date(row.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" });
+          return ["**" + (index + 1) + ". " + (row.memberTag || row.memberId || "ไม่ทราบสมาชิก") + "**", "ผู้ย้าย: " + (row.executorTag || "ไม่พบข้อมูล"), "จาก: " + (row.fromChannelName || "ไม่ทราบห้อง") + " → ไป: " + (row.toChannelName || "ไม่ทราบห้อง"), "เวลา: " + when].join("\n");
+        });
+        await interaction.reply({ content: "👑 **ON KING • ประวัติการย้ายห้องเสียง (10 รายการล่าสุด)**\n\n" + lines.join("\n\n").slice(0, 1850), ephemeral: true });
+        return;
+      }
       if (interaction.commandName === "set-airoom") {
         if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
           await interaction.reply({ content: "คำสั่งนี้สำหรับแอดมินที่มีสิทธิ์ Manage Server เท่านั้นครับ", ephemeral: true });
@@ -1185,6 +1204,23 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
       action: !oldState.channelId ? "เข้าห้องเสียง" : !newState.channelId ? "ออกจากห้องเสียง" : "ย้ายห้องเสียง",
       details: "จาก: " + (oldState.channel?.name || "—") + " → ไป: " + (newState.channel?.name || "—")
     });
+    if (oldState.channelId && newState.channelId) {
+      setTimeout(async () => {
+        try {
+          const audit = await guild.fetchAuditLogs({ type: 26, limit: 8 });
+          const entry = audit.entries.find(item => String(item.target?.id || "") === String(member.id) && Date.now() - Number(item.createdTimestamp || 0) < 15000);
+          if (!entry?.executor || entry.executor.bot) return;
+          const executorTag = entry.executor.tag || entry.executor.username || entry.executor.id;
+          const memberTag = member.user.tag || member.displayName || member.id;
+          const fromName = oldState.channel?.name || oldState.channelId;
+          const toName = newState.channel?.name || newState.channelId;
+          recordAdminAuditEvent(guild.id, { type: "voice_move", action: "แอดมินย้ายสมาชิกระหว่างห้องเสียง", memberId: member.id, memberTag, executorId: entry.executor.id, executorTag, fromChannelId: oldState.channelId, fromChannelName: fromName, toChannelId: newState.channelId, toChannelName: toName, channelId: newState.channelId, channelName: toName, details: "จาก: " + fromName + " → ไป: " + toName, reason: entry.reason || "" });
+          const config = readDashboardSettingsSafe().adminLogs?.[guild.id];
+          const logChannelId = config?.voiceChannelId || config?.messageChannelId;
+          if (config?.enabled && logChannelId) await sendConfiguredLog(guild, logChannelId, ["👑 ON KING ADMIN ACTIVITY", "ผู้ดำเนินการ: " + executorTag, "การดำเนินการ: ย้ายสมาชิกระหว่างห้องเสียง", "สมาชิกที่ถูกย้าย: " + memberTag + " (" + member.id + ")", "จากห้อง: " + fromName, "ไปยังห้อง: " + toName, entry.reason ? "เหตุผล: " + entry.reason : "", "เวลา: " + new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })].filter(Boolean).join("\n"));
+        } catch (error) { console.warn("[ADMIN AUDIT] Resolve voice move executor failed:", error.message); }
+      }, 1200);
+    }
   }
   if (oldState.serverMute !== newState.serverMute) {
     events.push({ type: "voice", action: newState.serverMute ? "แอดมินปิดไมค์สมาชิก (Server Mute)" : "แอดมินเปิดไมค์สมาชิก (Server Unmute)", details: "สถานะไมค์เซิร์ฟเวอร์: " + (newState.serverMute ? "ปิด" : "เปิด") });
