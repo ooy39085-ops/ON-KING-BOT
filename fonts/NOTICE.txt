@@ -1,0 +1,5 @@
+Noto Sans Thai Regular
+Copyright 2022 The Noto Project Authors.
+Licensed under the SIL Open Font License, Version 1.1.
+Source font: https://github.com/frappe/fonts/blob/master/usr_share_fonts/noto/NotoSansThai-Regular.ttf
+License text: https://openfontlicense.org/
