@@ -1285,7 +1285,7 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
     if (changeNames.includes("mute")) action = changes.find(change => change.key === "mute")?.new ? "แอดมินปิดไมค์สมาชิก" : "แอดมินเปิดไมค์สมาชิก";
     if (changeNames.includes("deaf")) action = changes.find(change => change.key === "deaf")?.new ? "แอดมินปิดเสียงหูฟังสมาชิก" : "แอดมินเปิดเสียงหูฟังสมาชิก";
     const details = changes.map(change => change.key + ": " + JSON.stringify(change.new ?? change.old ?? null)).join(" • ");
-    const targetTag = entry.target?.tag || entry.target?.username || entry.target?.id || "ไม่ระบุ";
+    const targetTag = entry.target?.tag || entry.target?.username || entry.target?.name || "รายการที่เกี่ยวข้อง";
     const executorTag = entry.executor.tag || entry.executor.username || entry.executor.id;
     recordAdminAuditEvent(guild.id, {
       type: "admin", action: "แอดมิน: " + action,
@@ -1311,7 +1311,7 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
             const id = typeof item === "string" ? item : item?.id;
             return (id && guild.roles.cache.get(id)?.name) || item?.name || (id ? "รายการยศ" : String(item));
           }).join(", ");
-          if (value && typeof value === "object") return value.name || value.id || JSON.stringify(value);
+          if (value && typeof value === "object") return value.name || "มีการเปลี่ยนแปลง";
           if (typeof value === "boolean") return value ? "เปิด" : "ปิด";
           return value == null ? "—" : String(value);
         };
@@ -1325,7 +1325,7 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
         targetId: isMemberTarget ? entry.target.id : "",
         targetName,
         action,
-        details: (readableDetails || details || "ไม่มีรายละเอียดเพิ่มเติม").slice(0, 500),
+        details: (readableDetails || "ไม่มีรายละเอียดเพิ่มเติม").slice(0, 500),
         reason: entry.reason || "",
         time: new Date(entry.createdTimestamp || Date.now()).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
       });
