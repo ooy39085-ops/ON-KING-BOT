@@ -20,7 +20,7 @@ async function renderAdminActivityCard(data = {}) {
     ["การกระทำ", data.action || "กิจกรรมแอดมิน", data.details || ""],
     ["เวลา", data.time || new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok" }), data.reason ? "เหตุผล: " + data.reason : ""]
   ];
-  let y = 210;
+  let y = 250;
   const blocks = rows.map(([label, value, extra]) => {
     const valueLines = wrap(value, 54);
     const extraLines = extra ? wrap(extra, 70) : [];
@@ -38,9 +38,14 @@ async function renderAdminActivityCard(data = {}) {
   const svg = '<svg width="1200" height="' + height + '" viewBox="0 0 1200 ' + height + '" xmlns="http://www.w3.org/2000/svg">' +
     '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#151922"/><stop offset="1" stop-color="#080a0f"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff0b0"/><stop offset=".5" stop-color="#d9ad4b"/><stop offset="1" stop-color="#8c6324"/></linearGradient></defs>' +
     '<rect width="1200" height="' + height + '" rx="26" fill="url(#bg)"/><rect x="12" y="12" width="1176" height="' + (height - 24) + '" rx="20" fill="none" stroke="url(#gold)" stroke-width="4"/>' +
-    '<text x="600" y="82" text-anchor="middle" font-size="38" font-weight="800" letter-spacing="1" fill="#f6d98b">👑 ON KING COMMUNITY</text>' +
-    '<text x="600" y="132" text-anchor="middle" font-size="27" font-weight="700" fill="#f5f7fb">ADMIN ACTIVITY REPORT</text>' +
-    '<path d="M70 158 H1130" stroke="#9c7936" stroke-width="2" opacity=".8"/>' +
+    '<g transform="translate(600 18)">' +
+    '<path d="M-43 43 L-57 8 L-29 27 L-12 -2 L0 25 L17 -2 L30 27 L57 8 L43 43 Z" fill="#d9ad4b" stroke="#fff0b0" stroke-width="2"/>' +
+    '<path d="M-43 49 H43 L37 58 H-37 Z" fill="#d9ad4b"/>' +
+    '<circle cx="-57" cy="7" r="5" fill="#fff0b0"/><circle cx="0" cy="-2" r="5" fill="#fff0b0"/><circle cx="57" cy="7" r="5" fill="#fff0b0"/>' +
+    '<text x="0" y="111" text-anchor="middle" font-size="76" font-weight="900" font-style="italic" letter-spacing="-5" fill="#f5f4f0" stroke="#f5f4f0" stroke-width=".6">ONK</text>' +
+    '<text x="0" y="139" text-anchor="middle" font-size="22" font-weight="800" font-style="italic" letter-spacing="2.5" fill="#f5f4f0">COMMUNITY</text></g>' +
+    '<text x="600" y="190" text-anchor="middle" font-size="24" font-weight="700" letter-spacing="2" fill="#d9b45d">ADMIN ACTIVITY REPORT</text>' +
+    '<path d="M70 207 H1130" stroke="#9c7936" stroke-width="2" opacity=".8"/>' +
     blocks +
     '<text x="600" y="' + (height - 28) + '" text-anchor="middle" font-size="16" fill="#8793a7">ONE COMMUNITY • ONE FAMILY • ONE KING</text></svg>';
   return sharp(Buffer.from(svg)).png().toBuffer();
