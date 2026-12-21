@@ -755,13 +755,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
         const permissions = interaction.memberPermissions;
         const allowed = permissions?.has(PermissionFlagsBits.Administrator) || permissions?.has(PermissionFlagsBits.ManageGuild) || permissions?.has(PermissionFlagsBits.ManageMessages);
         if (!allowed) { await interaction.reply({ content: "คำสั่งนี้สำหรับแอดมินและผู้ดูแลเท่านั้นครับ", ephemeral: true }); return; }
-        const rows = getAdminAuditEvents(interaction.guildId, { type: "voice_move", limit: 10 });
-        if (!rows.length) { await interaction.reply({ content: "ยังไม่พบประวัติการย้ายสมาชิกโดยแอดมินครับ ระบบจะเริ่มบันทึกตั้งแต่บอทเวอร์ชันนี้ทำงาน", ephemeral: true }); return; }
+        const rows = getAdminAuditEvents(interaction.guildId, { type: "all", limit: 100 })
+          .filter(row => row.type === "admin" || row.type === "voice_move" || row.executorId)
+          .slice(0, 10);
+        if (!rows.length) { await interaction.reply({ content: "ยังไม่พบประวัติการดำเนินการของแอดมินครับ ระบบจะเริ่มเก็บตั้งแต่บอทเวอร์ชันนี้ทำงาน", ephemeral: true }); return; }
         const lines = rows.map((row, index) => {
           const when = new Date(row.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" });
-          return ["**" + (index + 1) + ". " + (row.memberTag || row.memberId || "ไม่ทราบสมาชิก") + "**", "ผู้ย้าย: " + (row.executorTag || "ไม่พบข้อมูล"), "จาก: " + (row.fromChannelName || "ไม่ทราบห้อง") + " → ไป: " + (row.toChannelName || "ไม่ทราบห้อง"), "เวลา: " + when].join("\n");
+          const target = row.memberTag || "รายการที่เกี่ยวข้อง";
+          const detail = row.type === "voice_move"
+            ? "จากห้อง: " + (row.fromChannelName || "ไม่ทราบห้อง") + " → ไปห้อง: " + (row.toChannelName || "ไม่ทราบห้อง")
+            : (row.details || row.reason || "ไม่มีรายละเอียดเพิ่มเติม");
+          return ["**" + (index + 1) + ". " + (row.action || "กิจกรรมแอดมิน") + "**", "ผู้ดำเนินการ: " + (row.executorTag || "ไม่พบข้อมูล"), "เป้าหมาย: " + target, detail.slice(0, 260), "เวลา: " + when].join("\n");
         });
-        await interaction.reply({ content: "👑 **ON KING • ประวัติการย้ายห้องเสียง (10 รายการล่าสุด)**\n\n" + lines.join("\n\n").slice(0, 1850), ephemeral: true });
+        await interaction.reply({ content: "👑 **ON KING • ประวัติการทำงานของแอดมิน (10 รายการล่าสุด)**\n\n" + lines.join("\n\n").slice(0, 1850), ephemeral: true });
         return;
       }
       if (interaction.commandName === "set-airoom") {
