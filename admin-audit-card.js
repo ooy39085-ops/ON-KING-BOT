@@ -3,12 +3,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const fontDir = path.join(__dirname, "fonts");
-const fontBase64Path = path.join(fontDir, "NotoSansThai-Regular.ttf.base64");
 const fontPath = path.join(fontDir, "NotoSansThai-Regular.ttf");
 const fontConfigPath = path.join(fontDir, "fonts.conf");
 try {
   fs.mkdirSync(fontDir, { recursive: true });
-  if (!fs.existsSync(fontPath)) fs.writeFileSync(fontPath, fs.readFileSync(fontBase64Path, "utf8").replace(/\\s/g, ""), "base64");
+  const thaiFontBase64 = require("./admin-audit-font");
+  if (!fs.existsSync(fontPath)) fs.writeFileSync(fontPath, Buffer.from(thaiFontBase64, "base64"));
   fs.writeFileSync(fontConfigPath,
     '<?xml version="1.0"?>' +
     '<fontconfig><dir>' + fontDir + '</dir><cachedir>/tmp/onking-font-cache</cachedir>' +
