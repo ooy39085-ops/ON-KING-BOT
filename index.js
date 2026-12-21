@@ -1307,11 +1307,13 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
           mentionable: "กล่าวถึงได้", bitrate: "คุณภาพเสียง", user_limit: "จำกัดจำนวนคน"
         };
         const formatValue = value => {
+          const resolveId = id => guild.roles.cache.get(id)?.name || guild.channels.cache.get(id)?.name || "มีการเปลี่ยนแปลง";
+          if (typeof value === "string" && /^\\d{16,22}$/.test(value)) return resolveId(value);
           if (Array.isArray(value)) return value.map(item => {
             const id = typeof item === "string" ? item : item?.id;
-            return (id && guild.roles.cache.get(id)?.name) || item?.name || (id ? "รายการยศ" : String(item));
+            return (id && resolveId(id)) || item?.name || String(item);
           }).join(", ");
-          if (value && typeof value === "object") return value.name || "มีการเปลี่ยนแปลง";
+          if (value && typeof value === "object") return value.name || (value.id ? resolveId(value.id) : "มีการเปลี่ยนแปลง");
           if (typeof value === "boolean") return value ? "เปิด" : "ปิด";
           return value == null ? "—" : String(value);
         };
