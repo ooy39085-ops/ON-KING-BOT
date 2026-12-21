@@ -1079,7 +1079,7 @@ async function sendAdminActivityCard(guild, channelId, data) {
   ]);
   const roleNames = member => member
     ? member.roles.cache.filter(role => role.id !== guild.id && !role.managed).map(role => role.name).join(" • ") || "ไม่มีชื่อยศ"
-    : "ไม่พบข้อมูลยศ";
+    : "—";
   const image = await renderAdminActivityCard({
     executorName: executor?.displayName || data.executorName || "ไม่ระบุ",
     executorRoles: roleNames(executor),
@@ -1281,7 +1281,24 @@ client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
     if (!guild || !entry.executor || entry.executor.bot) return;
     const changes = Array.isArray(entry.changes) ? entry.changes : [];
     const changeNames = changes.map(change => change.key);
-    let action = ({ 1: "แก้ไขเซิร์ฟเวอร์", 10: "สร้างห้อง", 11: "แก้ไขห้อง", 12: "ลบห้อง", 20: "เตะสมาชิก", 22: "แบนสมาชิก", 23: "ปลดแบนสมาชิก", 24: "แก้ไขสมาชิก", 25: "เปลี่ยนยศสมาชิก", 26: "ย้ายสมาชิก", 27: "ตัดสมาชิกออกจากห้องเสียง", 28: "เพิ่มบอท", 30: "สร้างยศ", 31: "แก้ไขยศ", 32: "ลบยศ", 72: "ลบข้อความ", 73: "ลบข้อความจำนวนมาก", 74: "ปักหมุดข้อความ", 75: "ยกเลิกปักหมุดข้อความ" })[entry.action] || ("Audit Action " + entry.action);
+    let action = ({
+      1: "แก้ไขเซิร์ฟเวอร์", 10: "สร้างห้อง", 11: "แก้ไขห้อง", 12: "ลบห้อง",
+      13: "สร้างสิทธิ์ห้อง", 14: "แก้ไขสิทธิ์ห้อง", 15: "ลบสิทธิ์ห้อง",
+      20: "เตะสมาชิก", 21: "ล้างสมาชิกที่ไม่ใช้งาน", 22: "แบนสมาชิก", 23: "ปลดแบนสมาชิก",
+      24: "แก้ไขข้อมูลสมาชิก", 25: "เพิ่มหรือถอดยศสมาชิก", 26: "ย้ายสมาชิกห้องเสียง",
+      27: "นำสมาชิกออกจากห้องเสียง", 28: "เพิ่มบอท",
+      30: "สร้างยศ", 31: "แก้ไขยศ", 32: "ลบยศ",
+      40: "สร้างคำเชิญ", 41: "แก้ไขคำเชิญ", 42: "ลบคำเชิญ",
+      50: "สร้าง Webhook", 51: "แก้ไข Webhook", 52: "ลบ Webhook",
+      60: "สร้างอีโมจิ", 61: "แก้ไขอีโมจิ", 62: "ลบอีโมจิ",
+      72: "ลบข้อความ", 73: "ลบข้อความจำนวนมาก", 74: "ปักหมุดข้อความ", 75: "ยกเลิกปักหมุดข้อความ",
+      80: "เชื่อมต่อ Integration", 81: "แก้ไข Integration", 82: "ลบ Integration",
+      83: "สร้าง Stage", 84: "แก้ไข Stage", 85: "ลบ Stage",
+      90: "สร้างสติกเกอร์", 91: "แก้ไขสติกเกอร์", 92: "ลบสติกเกอร์",
+      100: "สร้างกิจกรรม", 101: "แก้ไขกิจกรรม", 102: "ลบกิจกรรม",
+      110: "สร้างเธรด", 111: "แก้ไขเธรด", 112: "ลบเธรด",
+      140: "สร้างเสียง", 141: "แก้ไขเสียง", 142: "ลบเสียง"
+    })[entry.action] || ("กิจกรรมแอดมิน #" + entry.action);
     if (changeNames.includes("mute")) action = changes.find(change => change.key === "mute")?.new ? "แอดมินปิดไมค์สมาชิก" : "แอดมินเปิดไมค์สมาชิก";
     if (changeNames.includes("deaf")) action = changes.find(change => change.key === "deaf")?.new ? "แอดมินปิดเสียงหูฟังสมาชิก" : "แอดมินเปิดเสียงหูฟังสมาชิก";
     const details = changes.map(change => change.key + ": " + JSON.stringify(change.new ?? change.old ?? null)).join(" • ");
