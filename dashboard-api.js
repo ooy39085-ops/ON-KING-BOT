@@ -682,12 +682,22 @@ async function handleRequest(request, response, client) {
         details: changes.join(" • ")
       };
       recordAdminAuditEvent(guild.id, auditEvent);
-      const notifyIds = [...new Set([previous.voiceChannelId, previous.messageChannelId, voiceId, messageId].filter(Boolean))];
-      const notice = ["⚙️ ประวัติการตั้งค่าห้องบันทึก ON KING", "ผู้ดำเนินการ: " + executorName, ...changes, "เวลา: " + new Date().toLocaleString("th-TH")].join("\n");
-      await Promise.all(notifyIds.map(async id => {
-        const ch = await guild.channels.fetch(id).catch(() => null);
-        if (ch?.isTextBased() && typeof ch.send === "function") await ch.send({ content: notice }).catch(() => {});
-      }));
+      const logDestination = messageId || voiceId;
+      if (logDestination && typeof client.sendAdminActivityCard === "function") {
+        await client.sendAdminActivityCard(guild, logDestination, {
+          executorId: actor.user.id,
+          executorName,
+          targetName: "การตั้งค่าระบบ Admin Logs",
+          action: "เปลี่ยนการตั้งค่าระบบบันทึกกิจกรรม",
+          details: changes.join(" • "),
+          time: new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "medium" })
+        });
+      } else {
+        const ch = logDestination ? await guild.channels.fetch(logDestination).catch(() => null) : null;
+        if (ch?.isTextBased() && typeof ch.send === "function") {
+          await ch.send({ content: ["⚙️ ประวัติการตั้งค่าห้องบันทึก ON KING", "ผู้ดำเนินการ: " + executorName, ...changes, "เวลา: " + new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })].join("\n") }).catch(() => {});
+        }
+      }
       return sendJson(response, 200, { ok: true, config: all.adminLogs[guild.id], auditLogAccess: Boolean(guild.members.me?.permissions.has("ViewAuditLog")), message: "บันทึกการตั้งค่า Admin Logs และประวัติการเปลี่ยนแปลงแล้ว" }, allowedOrigin);
     }
 
